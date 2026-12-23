@@ -54,6 +54,20 @@ object GameStateValidator {
             errors += "Table has more attacks than the round attack limit"
         }
 
+        state.table.forEachIndexed { index, pair ->
+            if (pair.attackerIndex !in state.players.indices) {
+                errors += "Table attack[$index] has an invalid attacker index"
+            } else if (pair.attackerIndex == state.defenderIndex) {
+                errors += "Table attack[$index] cannot be owned by the defender"
+            }
+            pair.defenseCard?.let { defenseCard ->
+                val trumpSuit = state.trumpSuit
+                if (trumpSuit == null || !CardRules.canBeat(defenseCard, pair.attackCard, trumpSuit)) {
+                    errors += "Table defense[$index] does not legally beat its attack"
+                }
+            }
+        }
+
         when (state.phase) {
             RoundPhase.ATTACK -> {
                 if (state.currentPlayerIndex != state.attackerIndex) {
