@@ -19,6 +19,40 @@ class GameAdvisorTest {
     )
 
     @Test
+    fun recommendationsWorkForEverySupportedPlayerCount() {
+        for (playerCount in GameConfig.MIN_PLAYERS..GameConfig.MAX_PLAYERS) {
+            val state = newGame(seed = 700 + playerCount, players = playerCount)
+            val recommendations = GameAdvisor.recommend(state)
+            val legalMoves = com.durakhelper.ai.rules.LegalMoveGenerator
+                .forCurrentPlayer(state)
+
+            assertTrue(recommendations.isNotEmpty(), "No recommendations for $playerCount players")
+            assertEquals(legalMoves.toSet(), recommendations.map { it.move }.toSet())
+            assertTrue(recommendations.all { it.estimatedRisk in 0.0..1.0 })
+            assertTrue(recommendations.all { it.followUpPotential in 0.0..1.0 })
+        }
+    }
+
+    @Test
+    fun recommendationsWorkWithOptional52CardDeck() {
+        val config = GameConfig(playerCount = 2, deckSize = DeckSize.CARDS_52)
+        val state = GameFactory.create(
+            config = config,
+            playerIds = listOf("p0", "p1"),
+            random = Random(752)
+        )
+
+        val recommendations = GameAdvisor.recommend(state)
+        val legalMoves = com.durakhelper.ai.rules.LegalMoveGenerator
+            .forCurrentPlayer(state)
+
+        assertTrue(recommendations.isNotEmpty())
+        assertEquals(DeckSize.CARDS_52, state.config.deckSize)
+        assertEquals(legalMoves.toSet(), recommendations.map { it.move }.toSet())
+        assertTrue(recommendations.all { it.estimatedRisk in 0.0..1.0 })
+    }
+
+    @Test
     fun attackRecommendationsContainOnlyLegalMoves() {
         val state = newGame()
         val recommendations = GameAdvisor.recommend(state)
