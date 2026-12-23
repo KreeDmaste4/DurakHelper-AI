@@ -27,7 +27,13 @@ data class GameState(
     val defenderIndex: Int,
     val currentPlayerIndex: Int = attackerIndex,
     val table: List<AttackPair> = emptyList(),
-    val phase: RoundPhase = RoundPhase.ATTACK
+    val phase: RoundPhase = RoundPhase.ATTACK,
+    /** Cursor through the eligible throw-in players; stays on a player until they pass. */
+    val throwInCursorIndex: Int = attackerIndex,
+    /** Players who have passed cannot throw in again during this round. */
+    val passedThrowInPlayers: Set<Int> = emptySet(),
+    /** Maximum number of attack cards, fixed from the defender's hand at round start. */
+    val roundAttackLimit: Int = players[defenderIndex].hand.size
 ) {
     init {
         require(players.size == config.playerCount) {
@@ -39,6 +45,9 @@ data class GameState(
         require(defenderIndex in players.indices) { "Invalid defender index" }
         require(attackerIndex != defenderIndex) { "Attacker and defender must differ" }
         require(currentPlayerIndex in players.indices) { "Invalid current player index" }
+        require(throwInCursorIndex in players.indices) { "Invalid throw-in cursor index" }
+        require(passedThrowInPlayers.all { it in players.indices }) { "Invalid passed player index" }
+        require(roundAttackLimit >= 0) { "Round attack limit cannot be negative" }
     }
 
     val playerCount: Int get() = players.size
@@ -50,7 +59,7 @@ data class GameState(
     fun nextPlayer(index: Int): Int = (index + 1) % playerCount
 
     /**
-     * Players allowed to add attack cards, starting with the original attacker
+     * Players allowed to add attack cards, starting with the current attacker
      * and continuing clockwise. The defender is never included.
      */
     fun throwInOrder(): List<Int> = buildList {

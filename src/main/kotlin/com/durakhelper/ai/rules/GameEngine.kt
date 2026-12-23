@@ -21,6 +21,9 @@ object GameEngine {
             players = players,
             table = listOf(AttackPair(card, null, attacker)),
             currentPlayerIndex = state.defenderIndex,
+            throwInCursorIndex = state.attackerIndex,
+            passedThrowInPlayers = emptySet(),
+            roundAttackLimit = state.players[state.defenderIndex].hand.size,
             phase = RoundPhase.DEFENSE
         )
     }
@@ -45,9 +48,57 @@ object GameEngine {
         return state.copy(
             players = players,
             table = updatedTable,
-            currentPlayerIndex = if (allCovered) state.attackerIndex else defender,
+            currentPlayerIndex = if (allCovered) state.throwInCursorIndex else defender,
             phase = if (allCovered) RoundPhase.THROW_IN else RoundPhase.DEFENSE
         )
+    }
+
+    /** Adds an attack card from the player currently selected by the throw-in cursor. */
+    fun throwIn(state: GameState, card: Card): GameState {
+        require(state.phase == RoundPhase.THROW_IN) { "The game is not waiting for a throw-in" }
+        val playerIndex = state.currentPlayerIndex
+        require(playerIndex == state.throwInCursorIndex) { "It is not this player's throw-in turn" }
+        require(playerIndex != state.defenderIndex) { "The defender cannot throw in" }
+        require(playerIndex !in state.passedThrowInPlayers) { "This player has already passed" }
+        require(state.table.size < state.roundAttackLimit) { "The defender's attack limit has been reached" }
+        require(card in state.players[playerIndex].hand) { "Throw-in card is not in the player's hand" }
+        require(state.table.any { it.attackCard.rank == card.rank }) {
+            "A throw-in card must match a rank already on the table"
+        }
+
+        val players = state.players.toMutableList()
+        players[playerIndex] = players[playerIndex].copy(hand = players[playerIndex].hand - card)
+        return state.copy(
+            players = players,
+            table = state.table + AttackPair(card, null, playerIndex),
+            currentPlayerIndex = state.defenderIndex,
+            phase = RoundPhase.DEFENSE
+        )
+    }
+
+    /** Passes the current throw-in turn and advances clockwise to the next eligible player. */
+    fun passThrowIn(state: GameState): GameState {
+        require(state.phase == RoundPhase.THROW_IN) { "The game is not waiting for a throw-in" }
+        val playerIndex = state.currentPlayerIndex
+        require(playerIndex == state.throwInCursorIndex) { "It is not this player's throw-in turn" }
+        require(playerIndex != state.defenderIndex) { "The defender cannot pass a throw-in turn" }
+        require(playerIndex !in state.passedThrowInPlayers) { "This player has already passed" }
+
+        val passed = state.passedThrowInPlayers + playerIndex
+        val next = state.throwInOrder().firstOrNull { it !in passed }
+        return if (next == null) {
+            state.copy(
+                passedThrowInPlayers = passed,
+                currentPlayerIndex = state.defenderIndex,
+                phase = RoundPhase.ROUND_FINISHED
+            )
+        } else {
+            state.copy(
+                passedThrowInPlayers = passed,
+                throwInCursorIndex = next,
+                currentPlayerIndex = next
+            )
+        }
     }
 
     /** Transfers the attack to the next clockwise player. */
@@ -76,6 +127,9 @@ object GameEngine {
             attackerIndex = oldDefender,
             defenderIndex = nextDefender,
             currentPlayerIndex = nextDefender,
+            throwInCursorIndex = oldDefender,
+            passedThrowInPlayers = emptySet(),
+            roundAttackLimit = state.players[nextDefender].hand.size,
             table = state.table + AttackPair(card, null, oldDefender),
             phase = RoundPhase.DEFENSE
         )
