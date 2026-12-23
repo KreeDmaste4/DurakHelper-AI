@@ -117,7 +117,21 @@ object GameStateValidator {
                 if (state.table.isNotEmpty()) {
                     errors += "Finished game cannot have cards remaining on the table"
                 }
+                if (state.drawPile.isNotEmpty()) {
+                    errors += "Finished game cannot have cards remaining in the draw pile"
+                }
+                val playersWithCards = state.players.indices.filter { state.players[it].hand.isNotEmpty() }
+                if (playersWithCards.size > 1) {
+                    errors += "Finished game cannot have more than one player with cards"
+                }
+                if (state.loserIndex != playersWithCards.singleOrNull()) {
+                    errors += "Finished game loser must match the only player with cards"
+                }
             }
+        }
+
+        if (state.phase != RoundPhase.GAME_FINISHED && state.loserIndex != null) {
+            errors += "A loser can only be assigned after the game has finished"
         }
 
         return errors
