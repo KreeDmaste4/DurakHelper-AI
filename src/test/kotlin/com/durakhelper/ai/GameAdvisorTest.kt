@@ -213,6 +213,34 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun attackRecommendationMeasuresBestSafeFollowUpFromRemainingHand() {
+        val state = newGame(seed = 91)
+        val attack = state.players[state.attackerIndex].hand.first()
+        val remaining = state.players[state.attackerIndex].hand - attack
+        val knownCards = buildSet {
+            addAll(state.players[state.attackerIndex].hand)
+            addAll(state.discardPile)
+            addAll(state.table.flatMap { listOfNotNull(it.attackCard, it.defenseCard) })
+        }
+        val expected = if (remaining.isEmpty()) {
+            0.0
+        } else {
+            MoveAdvisor.recommendAttacksMultiplayer(
+                hand = remaining,
+                deckSize = state.config.deckSize,
+                knownCards = knownCards,
+                knownOpponentCards = emptyList(),
+                opponentHandCounts = listOf(state.players[state.defenderIndex].hand.size),
+                trumpSuit = requireNotNull(state.trumpSuit)
+            ).maxOf { 1.0 - it.chanceOpponentCanBeat }
+        }
+
+        val recommendation = GameAdvisor.recommend(state).first { it.move.card == attack }
+        assertEquals(expected, recommendation.followUpPotential)
+        assertTrue(recommendation.followUpPotential in 0.0..1.0)
+    }
+
+    @Test
     fun recommendationsDoNotDependOnWhichCardsAreHiddenInOpponentHand() {
         val state = newGame()
         val defender = state.defenderIndex

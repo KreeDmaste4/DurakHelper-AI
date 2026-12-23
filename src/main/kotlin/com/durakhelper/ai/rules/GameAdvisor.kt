@@ -16,7 +16,9 @@ data class MoveRecommendation(
     val resourceCost: Int,
     val explanation: String,
     /** Expected cost of the defender's cheapest response, conditional on being able to defend. */
-    val expectedResponseCost: Double = 0.0
+    val expectedResponseCost: Double = 0.0,
+    /** Best estimated safety of a follow-up attack using the cards left in hand. */
+    val followUpPotential: Double = 0.0
 )
 
 object GameAdvisor {
@@ -102,6 +104,14 @@ object GameAdvisor {
                             unknownSlots = defenderUnknownCount,
                             trumpSuit = requireNotNull(state.trumpSuit),
                             drawPileSize = state.drawPile.size
+                        ),
+                        followUpPotential = estimateFollowUpPotential(
+                            remainingHand = ownHand - requireNotNull(move.card),
+                            deckSize = state.config.deckSize,
+                            knownCards = knownCards,
+                            knownOpponentCards = defenderKnownCards,
+                            opponentHandCount = defenderUnknownCount,
+                            trumpSuit = requireNotNull(state.trumpSuit)
                         )
                     )
                 }
@@ -144,11 +154,40 @@ object GameAdvisor {
             compareBy<MoveRecommendation> { if (it.move.type == MoveType.PASS) 1 else 0 }
                 .thenBy { it.estimatedRisk }
                 .thenByDescending { it.expectedResponseCost }
+                .thenByDescending { it.followUpPotential }
                 .thenBy { it.resourceCost }
                 .thenBy { it.move.card?.suit?.ordinal ?: -1 }
         )
     }
 
+
+    /**
+     * Estimates the strongest safe follow-up attack left in our hand.
+     * This is a two-step heuristic: it evaluates the next attack opportunity,
+     * while keeping all unseen cards probabilistic and never reading hidden hands.
+     *
+     * The estimate reuses the current defender's known/unknown card counts as a
+     * baseline; it is not a full simulation of the next round or refill.
+     */
+    private fun estimateFollowUpPotential(
+        remainingHand: List<Card>,
+        deckSize: com.durakhelper.ai.model.DeckSize,
+        knownCards: Set<Card>,
+        knownOpponentCards: List<Card>,
+        opponentHandCount: Int,
+        trumpSuit: com.durakhelper.ai.model.Suit
+    ): Double {
+        if (remainingHand.isEmpty()) return 0.0
+        val estimates = MoveAdvisor.recommendAttacksMultiplayer(
+            hand = remainingHand,
+            deckSize = deckSize,
+            knownCards = knownCards,
+            knownOpponentCards = knownOpponentCards,
+            opponentHandCounts = listOf(opponentHandCount),
+            trumpSuit = trumpSuit
+        )
+        return estimates.maxOfOrNull { 1.0 - it.chanceOpponentCanBeat } ?: 0.0
+    }
 
     /**
      * Estimates the defender's cheapest possible answer without peeking at hidden hands.
