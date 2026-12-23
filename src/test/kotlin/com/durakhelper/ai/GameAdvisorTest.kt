@@ -1,0 +1,100 @@
+package com.durakhelper.ai
+
+import com.durakhelper.ai.model.*
+import com.durakhelper.ai.rules.GameAdvisor
+import com.durakhelper.ai.rules.GameEngine
+import com.durakhelper.ai.rules.MoveType
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class GameAdvisorTest {
+    private fun newGame(seed: Int = 44, players: Int = 2) = GameFactory.create(
+        GameConfig(playerCount = players),
+        (0 until players).map { "p$it" },
+        Random(seed)
+    )
+
+    @Test
+    fun attackRecommendationsContainOnlyLegalMoves() {
+        val state = newGame()
+        val recommendations = GameAdvisor.recommend(state)
+        val legal = state.players[state.attackerIndex].hand.toSet()
+
+        assertTrue(recommendations.isNotEmpty())
+        assertTrue(recommendations.all { it.move.type == MoveType.ATTACK })
+        assertTrue(recommendations.all { it.move.card in legal })
+        assertTrue(recommendations.all { it.estimatedRisk in 0.0..1.0 })
+    }
+
+    @Test
+    fun knownOpponentBeaterMakesAttackRiskCertain() {
+        val scenario = (0..500).firstNotNullOfOrNull { seed ->
+            val state = newGame(seed)
+            val attack = state.players[state.attackerIndex].hand.firstNotNullOfOrNull { card ->
+                state.players[state.defenderIndex].hand.firstOrNull {
+                    com.durakhelper.ai.rules.CardRules.canBeat(it, card, requireNotNull(state.trumpSuit))
+                }?.let { card to it }
+            } ?: return@firstNotNullOfOrNull null
+            Triple(state, attack.first, attack.second)
+        } ?: error("Could not find a card pair for the test")
+
+        val (state, attack, knownBeater) = scenario
+        val recommendations = GameAdvisor.recommend(
+            state,
+            knownOpponentHands = mapOf(state.defenderIndex to listOf(knownBeater))
+        )
+        val matching = recommendations.first { it.move.card == attack }
+        assertEquals(1.0, matching.estimatedRisk)
+    }
+
+    @Test
+    fun defenseRecommendationsPreferLowCostLegalCardsAndIncludeTake() {
+        val initial = newGame()
+        val attack = initial.players[initial.attackerIndex].hand.first()
+        val opened = GameEngine.attack(initial, attack)
+        val recommendations = GameAdvisor.recommend(opened)
+
+        assertTrue(recommendations.isNotEmpty())
+        assertTrue(recommendations.any { it.move.type == MoveType.TAKE })
+        assertTrue(recommendations.filter { it.move.type == MoveType.DEFEND }
+            .all { it.move.card in opened.players[opened.defenderIndex].hand })
+        assertTrue(recommendations.zipWithNext().all { (a, b) ->
+            a.resourceCost <= b.resourceCost ||
+                a.move.type == MoveType.TAKE ||
+                b.move.type == MoveType.TAKE
+        })
+    }
+
+    @Test
+    fun throwInRecommendationsPlacePassAfterCardOptions() {
+        val initial = newGame(players = 3)
+        val attack = initial.players[initial.attackerIndex].hand.first()
+        val opened = GameEngine.attack(initial, attack)
+        val defender = opened.defenderIndex
+        val defense = opened.players[defender].hand.firstOrNull {
+            com.durakhelper.ai.rules.CardRules.canBeat(it, attack, requireNotNull(opened.trumpSuit))
+        } ?: return
+        val defended = GameEngine.defend(opened, defense)
+        val recommendations = GameAdvisor.recommend(defended)
+
+        assertTrue(recommendations.isNotEmpty())
+        assertEquals(MoveType.PASS, recommendations.last().move.type)
+        assertTrue(recommendations.dropLast(1).all {
+            it.move.type == MoveType.THROW_IN
+        })
+    }
+
+    @Test
+    fun rejectsKnownCardsAssignedToCurrentPlayer() {
+        val state = newGame()
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                state,
+                knownOpponentHands = mapOf(state.currentPlayerIndex to emptyList())
+            )
+        }
+    }
+}
