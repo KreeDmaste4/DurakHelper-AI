@@ -203,10 +203,10 @@ class GameEngineTest {
             drawPile = emptyList(),
             table = listOf(AttackPair(Card(Rank.NINE, Suit.HEARTS), null, 0)),
             currentPlayerIndex = 1,
-            phase = RoundPhase.ROUND_FINISHED,
-            roundWasTaken = true
+            phase = RoundPhase.DEFENSE
         )
-        val after = GameEngine.finishRound(before)
+        val taken = GameEngine.take(before)
+        val after = GameEngine.finishRound(taken)
         assertTrue(Card(Rank.NINE, Suit.HEARTS) in after.players[1].hand)
         assertTrue(after.discardPile.isEmpty())
         assertEquals(2, after.attackerIndex)
