@@ -12,8 +12,8 @@ data class GameConfig(
             "Durak supports from $MIN_PLAYERS to $MAX_PLAYERS players"
         }
         require(handLimit > 0) { "Hand limit must be positive" }
-        require(deckSize.cardCount >= playerCount * handLimit + 1) {
-            "A ${deckSize.cardCount}-card deck cannot deal $handLimit cards to $playerCount players and leave a trump card"
+        require(deckSize.cardCount >= playerCount * handLimit) {
+            "A ${deckSize.cardCount}-card deck cannot deal $handLimit cards to $playerCount players"
         }
     }
 
