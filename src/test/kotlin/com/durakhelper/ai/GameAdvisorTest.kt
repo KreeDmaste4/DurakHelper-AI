@@ -4,6 +4,7 @@ import com.durakhelper.ai.model.*
 import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.MoveType
+import com.durakhelper.ai.rules.MoveAdvisor
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
