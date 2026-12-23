@@ -12,10 +12,11 @@ data class AttackRecommendation(
 )
 
 /**
- * A probability-based first move advisor for one-on-one Durak.
- * Unknown cards are treated as a uniformly shuffled pool; the estimate is not certainty.
+ * Probability-based attack advisor.
+ * Unknown cards are treated as a uniformly shuffled pool; estimates are not certainty.
  */
 object MoveAdvisor {
+    /** Backwards-compatible one-opponent entry point. */
     fun recommendAttacks(
         hand: Collection<Card>,
         deckSize: DeckSize,
@@ -23,22 +24,48 @@ object MoveAdvisor {
         knownOpponentCards: Collection<Card>,
         opponentHandCount: Int,
         trumpSuit: Suit
+    ): List<AttackRecommendation> = recommendAttacksMultiplayer(
+        hand = hand,
+        deckSize = deckSize,
+        knownCards = knownCards,
+        knownOpponentCards = knownOpponentCards,
+        opponentHandCounts = listOf(opponentHandCount),
+        trumpSuit = trumpSuit
+    )
+
+    /**
+     * Estimates the chance that at least one opponent can beat each attack.
+     * opponentHandCounts contains the current hand size for every opponent.
+     * Known opponent cards are removed from the unknown pool and counted as certain information.
+     */
+    fun recommendAttacksMultiplayer(
+        hand: Collection<Card>,
+        deckSize: DeckSize,
+        knownCards: Set<Card>,
+        knownOpponentCards: Collection<Card>,
+        opponentHandCounts: List<Int>,
+        trumpSuit: Suit
     ): List<AttackRecommendation> {
-        require(opponentHandCount >= 0) { "Opponent hand count cannot be negative" }
+        require(opponentHandCounts.isNotEmpty()) { "At least one opponent is required" }
+        require(opponentHandCounts.all { it >= 0 }) { "Opponent hand counts cannot be negative" }
+
         val deck = DeckFactory.create(deckSize, shuffle = false).toSet()
         require(hand.all { it in deck }) { "Hand contains a card outside the selected deck" }
         require(knownCards.containsAll(hand)) { "Own hand must be included in known cards" }
         require(knownCards.containsAll(knownOpponentCards)) {
             "Known opponent cards must be included in known cards"
         }
-        require(knownOpponentCards.size <= opponentHandCount) {
-            "Known opponent cards cannot exceed opponent hand count"
+        require(knownOpponentCards.size <= opponentHandCounts.sum()) {
+            "Known opponent cards cannot exceed total opponent hand count"
         }
 
         val unknown = deck.filterNot { it in knownCards }
-        val unknownSlots = opponentHandCount - knownOpponentCards.size
+        val unknownSlots = opponentHandCounts.sum() - knownOpponentCards.size
+        require(unknownSlots <= unknown.size) {
+            "Opponent hand counts exceed the number of cards not already known"
+        }
 
-        return hand.map { attack ->
+        return hand.distinct().map { attack ->
             val knownBeater = knownOpponentCards.any { CardRules.canBeat(it, attack, trumpSuit) }
             val possibleBeaters = unknown.count { CardRules.canBeat(it, attack, trumpSuit) }
             val chance = when {
