@@ -22,4 +22,16 @@ data class Card(val rank: Rank, val suit: Suit) {
     override fun toString(): String = "${rank.label}${suit.symbol}"
 }
 
-enum class DeckSize(val cardCount: Int) { CARDS_24(24), CARDS_36(36), CARDS_52(52) }
+enum class DeckSize(val cardCount: Int) {
+    CARDS_24(24), CARDS_36(36), CARDS_52(52);
+
+    companion object {
+        fun forPlayers(playerCount: Int, handLimit: Int = 6): DeckSize {
+            require(playerCount in GameConfig.MIN_PLAYERS..GameConfig.MAX_PLAYERS)
+            require(handLimit > 0)
+            val requiredCards = playerCount * handLimit + 1
+            return entries.firstOrNull { it.cardCount >= requiredCards }
+                ?: throw IllegalArgumentException("No supported deck can deal $handLimit cards to $playerCount players")
+        }
+    }
+}
