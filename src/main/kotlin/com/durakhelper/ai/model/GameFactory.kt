@@ -1,7 +1,7 @@
 package com.durakhelper.ai.model
 
 object GameFactory {
-    /** Deals exactly handLimit cards to every player and keeps one trump card at the bottom. */
+    /** Deals exactly handLimit cards to every player; the trump indicator card is dealt normally. */
     fun create(
         config: GameConfig,
         playerIds: List<String>,
@@ -15,6 +15,8 @@ object GameFactory {
         require(defenderIndex in playerIds.indices && defenderIndex != firstAttackerIndex)
 
         val deck = DeckFactory.create(config.deckSize, shuffle = true, random = random).toMutableList()
+        // Remember the indicator before dealing. Its suit stays visible even after this card leaves the deck.
+        val trump = deck.last()
         val hands = MutableList(config.playerCount) { mutableListOf<Card>() }
 
         repeat(config.handLimit) {
@@ -23,7 +25,6 @@ object GameFactory {
             }
         }
 
-        val trump = deck.last()
         return GameState(
             config = config,
             players = playerIds.mapIndexed { index, id -> PlayerState(id, hands[index]) },
