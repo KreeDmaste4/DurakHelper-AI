@@ -296,7 +296,14 @@ class GameStateValidatorTest {
     @Test
     fun validatorRequiresTakenRoundToHaveNoCardsOnTable() {
         val state = newGame()
+        val card = state.players[state.attackerIndex].hand.first()
+        val players = state.players.mapIndexed { index, player ->
+            if (index == state.attackerIndex) player.copy(hand = player.hand - card) else player
+        }
         val invalid = state.copy(
+            players = players,
+            table = listOf(AttackPair(card, null, state.attackerIndex)),
+            currentPlayerIndex = state.defenderIndex,
             phase = RoundPhase.ROUND_FINISHED,
             roundWasTaken = true
         )

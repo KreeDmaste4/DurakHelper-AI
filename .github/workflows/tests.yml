@@ -20,4 +20,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
       - name: Run unit tests
-        run: gradle test
+        run: |
+          gradle test
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            echo "===== Gradle test XML reports ====="
+            find build/test-results/test -name '*.xml' -type f -maxdepth 1 -print -exec cat {} \;
+            exit "$result"
+          fi
