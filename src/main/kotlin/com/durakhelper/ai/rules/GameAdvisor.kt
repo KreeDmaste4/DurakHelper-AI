@@ -67,8 +67,8 @@ object GameAdvisor {
         // Only the defender can answer an attack card. Other players may add cards later,
         // but their hands do not make this particular attack easier to beat.
         val defenderKnownCards = knownOpponentHands[state.defenderIndex].orEmpty()
-        val defenderUnknownCount =
-            state.players[state.defenderIndex].hand.size - defenderKnownCards.size
+        val defenderHandSize = state.players[state.defenderIndex].hand.size
+        val defenderUnknownCount = defenderHandSize - defenderKnownCards.size
         val unknownCards = DeckFactory.create(state.config.deckSize, shuffle = false)
             .filterNot { it in knownCards }
         val attackEstimates = if (attackMoves.isEmpty()) {
@@ -79,7 +79,7 @@ object GameAdvisor {
                 deckSize = state.config.deckSize,
                 knownCards = knownCards,
                 knownOpponentCards = defenderKnownCards,
-                opponentHandCounts = listOf(defenderUnknownCount),
+                opponentHandCounts = listOf(defenderHandSize),
                 trumpSuit = requireNotNull(state.trumpSuit) { "Trump suit is not set" }
             ).associateBy { it.card }
         }
@@ -110,7 +110,7 @@ object GameAdvisor {
                             deckSize = state.config.deckSize,
                             knownCards = knownCards,
                             knownOpponentCards = defenderKnownCards,
-                            opponentHandCount = defenderUnknownCount,
+                            opponentHandCount = defenderHandSize,
                             trumpSuit = requireNotNull(state.trumpSuit)
                         )
                     )
@@ -127,14 +127,13 @@ object GameAdvisor {
                             val nextAttacker = state.defenderIndex
                             val nextDefender = (nextAttacker + 1) % state.players.size
                             val knownNextDefenderCards = knownOpponentHands[nextDefender].orEmpty()
-                            val nextDefenderUnknownCount =
-                                state.players[nextDefender].hand.size - knownNextDefenderCards.size
+                            val nextDefenderHandSize = state.players[nextDefender].hand.size
                             estimateFollowUpPotential(
                                 remainingHand = ownHand - card,
                                 deckSize = state.config.deckSize,
                                 knownCards = knownCards,
                                 knownOpponentCards = knownNextDefenderCards,
-                                opponentHandCount = nextDefenderUnknownCount,
+                                opponentHandCount = nextDefenderHandSize,
                                 trumpSuit = requireNotNull(state.trumpSuit)
                             )
                         }
@@ -152,14 +151,14 @@ object GameAdvisor {
                     val card = requireNotNull(move.card)
                     val targetDefender = requireNotNull(move.targetPlayerIndex)
                     val targetKnownCards = knownOpponentHands[targetDefender].orEmpty()
-                    val targetUnknownCount =
-                        state.players[targetDefender].hand.size - targetKnownCards.size
+                    val targetHandSize = state.players[targetDefender].hand.size
+                    val targetUnknownCount = targetHandSize - targetKnownCards.size
                     val targetEstimate = MoveAdvisor.recommendAttacksMultiplayer(
                         hand = listOf(card),
                         deckSize = state.config.deckSize,
                         knownCards = knownCards,
                         knownOpponentCards = targetKnownCards,
-                        opponentHandCounts = listOf(targetUnknownCount),
+                        opponentHandCounts = listOf(targetHandSize),
                         trumpSuit = requireNotNull(state.trumpSuit)
                     ).single()
                     MoveRecommendation(

@@ -326,7 +326,7 @@ class GameAdvisorTest {
             deckSize = opened.config.deckSize,
             knownCards = knownCards,
             knownOpponentCards = knownTargetHand,
-            opponentHandCounts = listOf(0),
+            opponentHandCounts = listOf(knownTargetHand.size),
             trumpSuit = requireNotNull(opened.trumpSuit)
         ).single().chanceOpponentCanBeat
 
