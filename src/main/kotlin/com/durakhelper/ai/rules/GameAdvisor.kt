@@ -59,6 +59,11 @@ object GameAdvisor {
         val attackMoves = legalMoves.filter {
             it.type == MoveType.ATTACK || it.type == MoveType.THROW_IN
         }
+        // Only the defender can answer an attack card. Other players may add cards later,
+        // but their hands do not make this particular attack easier to beat.
+        val defenderKnownCards = knownOpponentHands[state.defenderIndex].orEmpty()
+        val defenderUnknownCount =
+            state.players[state.defenderIndex].hand.size - defenderKnownCards.size
         val attackEstimates = if (attackMoves.isEmpty()) {
             emptyMap()
         } else {
@@ -66,8 +71,8 @@ object GameAdvisor {
                 hand = attackMoves.mapNotNull { it.card },
                 deckSize = state.config.deckSize,
                 knownCards = knownCards,
-                knownOpponentCards = knownOpponentCards,
-                opponentHandCounts = opponentHandCounts,
+                knownOpponentCards = defenderKnownCards,
+                opponentHandCounts = listOf(defenderUnknownCount),
                 trumpSuit = requireNotNull(state.trumpSuit) { "Trump suit is not set" }
             ).associateBy { it.card }
         }

@@ -89,6 +89,38 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun attackRiskUsesDefenderHandRatherThanEveryOpponentsHand() {
+        val state = newGame(players = 3)
+        val attack = state.players[state.attackerIndex].hand.first()
+        val knownThirdPlayerCards = state.players.indices
+            .filter { it != state.attackerIndex && it != state.defenderIndex }
+            .flatMap { state.players[it].hand }
+        val recommendations = GameAdvisor.recommend(
+            state,
+            knownOpponentHands = mapOf(
+                state.players.indices.first { it != state.attackerIndex && it != state.defenderIndex } to
+                    knownThirdPlayerCards
+            )
+        )
+
+        val knownCards = buildSet {
+            addAll(state.players[state.attackerIndex].hand)
+            addAll(state.discardPile)
+            addAll(knownThirdPlayerCards)
+        }
+        val expected = MoveAdvisor.recommendAttacksMultiplayer(
+            hand = listOf(attack),
+            deckSize = state.config.deckSize,
+            knownCards = knownCards,
+            knownOpponentCards = emptyList(),
+            opponentHandCounts = listOf(state.players[state.defenderIndex].hand.size),
+            trumpSuit = requireNotNull(state.trumpSuit)
+        ).single().chanceOpponentCanBeat
+
+        assertEquals(expected, recommendations.first { it.move.card == attack }.estimatedRisk)
+    }
+
+    @Test
     fun rejectsKnownCardsAssignedToCurrentPlayer() {
         val state = newGame()
         assertFailsWith<IllegalArgumentException> {
