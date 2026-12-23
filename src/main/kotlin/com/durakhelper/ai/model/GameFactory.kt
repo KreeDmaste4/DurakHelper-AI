@@ -1,7 +1,11 @@
 package com.durakhelper.ai.model
 
 object GameFactory {
-    /** Creates a shuffled deck and deals up to six cards to each seat in turn. */
+    /**
+     * Deals up to the configured hand limit to each player.
+     * One card is reserved at the bottom of the deck as the trump card.
+     * With large tables and small decks, players may start with fewer than six.
+     */
     fun create(
         config: GameConfig,
         playerIds: List<String>,
@@ -16,13 +20,20 @@ object GameFactory {
 
         val deck = DeckFactory.create(config.deckSize, shuffle = true, random = random).toMutableList()
         val hands = MutableList(config.playerCount) { mutableListOf<Card>() }
-        repeat(config.handLimit) {
+
+        // Deal round-robin, never taking the final card reserved as the trump.
+        var dealt = true
+        while (dealt) {
+            dealt = false
             for (playerIndex in playerIds.indices) {
-                if (deck.isNotEmpty()) hands[playerIndex].add(deck.removeAt(0))
+                if (hands[playerIndex].size < config.handLimit && deck.size > 1) {
+                    hands[playerIndex].add(deck.removeAt(0))
+                    dealt = true
+                }
             }
         }
-        val trump = deck.lastOrNull()
 
+        val trump = deck.lastOrNull()
         return GameState(
             config = config,
             players = playerIds.mapIndexed { index, id -> PlayerState(id, hands[index]) },
