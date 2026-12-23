@@ -104,4 +104,69 @@ class GameEngineTest {
             GameEngine.transfer(before.copy(players = players), Card(Rank.SIX, Suit.SPADES))
         }
     }
+    private fun readyForThrowIn(defenderHand: List<Card> = listOf(Card(Rank.TEN, Suit.HEARTS))): GameState {
+        val opened = GameEngine.attack(state(), Card(Rank.NINE, Suit.HEARTS))
+        val prepared = opened.copy(players = opened.players.mapIndexed { i, p ->
+            when (i) {
+                1 -> p.copy(hand = defenderHand)
+                2 -> p.copy(hand = listOf(
+                    Card(Rank.NINE, Suit.CLUBS),
+                    Card(Rank.NINE, Suit.DIAMONDS),
+                    Card(Rank.NINE, Suit.SPADES)
+                ))
+                else -> p
+            }
+        })
+        val covered = GameEngine.defend(prepared, defenderHand.first())
+        return GameEngine.passThrowIn(covered)
+    }
+
+    @Test fun throwInRequiresMatchingRankAndThenDefenderMustRespond() {
+        val ready = readyForThrowIn()
+        val throwCard = Card(Rank.NINE, Suit.CLUBS)
+        val withThrow = GameEngine.throwIn(ready, throwCard)
+        assertEquals(RoundPhase.DEFENSE, withThrow.phase)
+        assertEquals(1, withThrow.currentPlayerIndex)
+        assertEquals(2, withThrow.table.size)
+        assertEquals(throwCard, withThrow.table.last().attackCard)
+        assertFalse(throwCard in withThrow.players[2].hand)
+    }
+
+    @Test fun throwInRejectsUnmatchedRank() {
+        val ready = readyForThrowIn()
+        assertFailsWith<IllegalArgumentException> {
+            GameEngine.throwIn(ready, Card(Rank.SIX, Suit.CLUBS))
+        }
+    }
+
+    @Test fun passingAdvancesClockwiseAndAllPassesFinishRound() {
+        val opened = GameEngine.attack(state(), Card(Rank.NINE, Suit.HEARTS))
+        val prepared = opened.copy(players = opened.players.mapIndexed { i, p ->
+            if (i == 1) p.copy(hand = listOf(Card(Rank.TEN, Suit.HEARTS))) else p
+        })
+        val covered = GameEngine.defend(prepared, Card(Rank.TEN, Suit.HEARTS))
+        val afterFirstPass = GameEngine.passThrowIn(covered)
+        assertEquals(2, afterFirstPass.currentPlayerIndex)
+        val afterSecondPass = GameEngine.passThrowIn(afterFirstPass)
+        assertEquals(RoundPhase.ROUND_FINISHED, afterSecondPass.phase)
+        assertEquals(1, afterSecondPass.currentPlayerIndex)
+        assertEquals(setOf(0, 2), afterSecondPass.passedThrowInPlayers)
+    }
+
+    @Test fun throwInLimitUsesDefendersStartingHandSize() {
+        val ready = readyForThrowIn(listOf(
+            Card(Rank.TEN, Suit.HEARTS),
+            Card(Rank.JACK, Suit.HEARTS),
+            Card(Rank.QUEEN, Suit.HEARTS)
+        ))
+        val firstThrow = GameEngine.throwIn(ready, Card(Rank.NINE, Suit.CLUBS))
+        val afterFirstDefense = GameEngine.defend(firstThrow, Card(Rank.JACK, Suit.HEARTS))
+        val secondThrow = GameEngine.throwIn(afterFirstDefense, Card(Rank.NINE, Suit.DIAMONDS))
+        val afterSecondDefense = GameEngine.defend(secondThrow, Card(Rank.QUEEN, Suit.HEARTS))
+        assertEquals(3, afterSecondDefense.table.size)
+        assertFailsWith<IllegalArgumentException> {
+            GameEngine.throwIn(afterSecondDefense, Card(Rank.NINE, Suit.SPADES))
+        }
+    }
+
 }
