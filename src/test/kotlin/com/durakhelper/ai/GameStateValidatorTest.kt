@@ -142,4 +142,49 @@ class GameStateValidatorTest {
         assertTrue(GameStateValidator.validate(attackerPassed).isEmpty())
         assertTrue(GameStateValidator.validate(thrownIn).isEmpty())
     }
+
+    @Test
+    fun validatorDetectsWrongCurrentPlayerDuringOpeningAttack() {
+        val state = newGame()
+        val invalid = state.copy(currentPlayerIndex = state.defenderIndex)
+        val errors = GameStateValidator.validate(invalid)
+
+        assertTrue(errors.any { it.contains("Opening attack phase must belong to the attacker") })
+    }
+
+    @Test
+    fun validatorDetectsDefensePhaseWithoutUncoveredAttack() {
+        val initial = newGame()
+        val attack = initial.players[initial.attackerIndex].hand.firstOrNull { candidate ->
+            initial.players[initial.defenderIndex].hand.any {
+                CardRules.canBeat(it, candidate, requireNotNull(initial.trumpSuit))
+            }
+        } ?: error("Seed should provide a legal defense")
+        val defense = initial.players[initial.defenderIndex].hand.first {
+            CardRules.canBeat(it, attack, requireNotNull(initial.trumpSuit))
+        }
+        val covered = GameEngine.defend(GameEngine.attack(initial, attack), defense)
+        val invalid = covered.copy(phase = RoundPhase.DEFENSE, currentPlayerIndex = covered.defenderIndex)
+        val errors = GameStateValidator.validate(invalid)
+
+        assertTrue(errors.any { it.contains("Defense phase must contain an uncovered attack") })
+    }
+
+    @Test
+    fun validatorDetectsThrowInCursorMismatch() {
+        val initial = newGame()
+        val attack = initial.players[initial.attackerIndex].hand.firstOrNull { candidate ->
+            initial.players[initial.defenderIndex].hand.any {
+                CardRules.canBeat(it, candidate, requireNotNull(initial.trumpSuit))
+            }
+        } ?: error("Seed should provide a legal defense")
+        val defense = initial.players[initial.defenderIndex].hand.first {
+            CardRules.canBeat(it, attack, requireNotNull(initial.trumpSuit))
+        }
+        val throwIn = GameEngine.defend(GameEngine.attack(initial, attack), defense)
+        val invalid = throwIn.copy(currentPlayerIndex = throwIn.defenderIndex)
+        val errors = GameStateValidator.validate(invalid)
+
+        assertTrue(errors.any { it.contains("Throw-in phase current player must match the throw-in cursor") })
+    }
 }
