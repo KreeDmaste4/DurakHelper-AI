@@ -84,4 +84,58 @@ class GameSimulationTest {
             }
         }
     }
+
+    @Test
+    fun advisorRecommendationsStayLegalThroughoutRandomGames() {
+        for (playerCount in GameConfig.MIN_PLAYERS..GameConfig.MAX_PLAYERS) {
+            val random = Random(90_000 + playerCount)
+            val config = GameConfig(
+                playerCount = playerCount,
+                deckSize = DeckSize.forPlayers(playerCount),
+                mode = GameMode.BOTH
+            )
+            var state = GameFactory.create(
+                config = config,
+                playerIds = (0 until playerCount).map { "advisor-$it" },
+                random = random
+            )
+            var steps = 0
+
+            while (state.phase != RoundPhase.GAME_FINISHED && steps < 3_000) {
+                if (state.phase == RoundPhase.ROUND_FINISHED) {
+                    state = GameEngine.finishRound(state)
+                } else {
+                    val legalMoves = LegalMoveGenerator.forCurrentPlayer(state)
+                    val recommendations = com.durakhelper.ai.rules.GameAdvisor.recommend(state)
+
+                    assertEquals(
+                        legalMoves.toSet(),
+                        recommendations.map { it.move }.toSet(),
+                        "Advisor returned illegal or missing moves (players=$playerCount, phase=${state.phase})"
+                    )
+                    assertTrue(recommendations.all { it.estimatedRisk in 0.0..1.0 })
+                    assertTrue(recommendations.all { it.followUpPotential in 0.0..1.0 })
+                    assertTrue(recommendations.all { it.expectedResponseCost >= 0.0 })
+
+                    val move = legalMoves[random.nextInt(legalMoves.size)]
+                    state = when (move.type) {
+                        MoveType.ATTACK -> GameEngine.attack(state, requireNotNull(move.card))
+                        MoveType.DEFEND -> GameEngine.defend(state, requireNotNull(move.card))
+                        MoveType.TAKE -> GameEngine.take(state)
+                        MoveType.TRANSFER -> GameEngine.transfer(state, requireNotNull(move.card))
+                        MoveType.THROW_IN -> GameEngine.throwIn(state, requireNotNull(move.card))
+                        MoveType.PASS -> GameEngine.passThrowIn(state)
+                    }
+                }
+                steps++
+            }
+
+            assertEquals(
+                RoundPhase.GAME_FINISHED,
+                state.phase,
+                "Advisor simulation did not finish (players=$playerCount)"
+            )
+        }
+    }
+
 }
