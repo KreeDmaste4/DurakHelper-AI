@@ -1,9 +1,9 @@
 package com.durakhelper.ai.model
 
-/** Supported table sizes: a duel or a room with up to six players. */
+/** Table configuration. The deck is selected automatically when omitted. */
 data class GameConfig(
-    val deckSize: DeckSize = DeckSize.CARDS_36,
     val playerCount: Int = 2,
+    val deckSize: DeckSize = DeckSize.forPlayers(playerCount),
     val mode: GameMode = GameMode.BOTH,
     val handLimit: Int = 6
 ) {
@@ -12,6 +12,9 @@ data class GameConfig(
             "Durak supports from $MIN_PLAYERS to $MAX_PLAYERS players"
         }
         require(handLimit > 0) { "Hand limit must be positive" }
+        require(deckSize.cardCount >= playerCount * handLimit + 1) {
+            "A ${deckSize.cardCount}-card deck cannot deal $handLimit cards to $playerCount players and leave a trump card"
+        }
     }
 
     companion object {
