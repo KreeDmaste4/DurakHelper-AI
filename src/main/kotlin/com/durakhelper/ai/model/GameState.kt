@@ -18,8 +18,9 @@ enum class RoundPhase {
 data class GameState(
     val config: GameConfig,
     val players: List<PlayerState>,
-    /** Includes the face-up trump card as the final card until it is drawn. */
+    /** The physical trump card remains part of the normal deck and is dealt/drawn normally. */
     val drawPile: List<Card>,
+    /** Identity of the trump indicator card; only its suit remains visible after it is dealt. */
     val trumpCard: Card?,
     val discardPile: List<Card> = emptyList(),
     val attackerIndex: Int,
@@ -38,12 +39,12 @@ data class GameState(
         require(defenderIndex in players.indices) { "Invalid defender index" }
         require(attackerIndex != defenderIndex) { "Attacker and defender must differ" }
         require(currentPlayerIndex in players.indices) { "Invalid current player index" }
-        require(trumpCard == null || drawPile.lastOrNull() == trumpCard) {
-            "The trump card must be the bottom (last) card of the draw pile"
-        }
     }
 
     val playerCount: Int get() = players.size
+
+    /** Suit shown in the trump indicator, even after the physical card has been dealt. */
+    val trumpSuit: Suit? get() = trumpCard?.suit
 
     /** Index of the next seat, moving clockwise. */
     fun nextPlayer(index: Int): Int = (index + 1) % playerCount
