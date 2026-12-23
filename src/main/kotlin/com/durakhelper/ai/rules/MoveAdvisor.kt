@@ -12,10 +12,11 @@ data class AttackRecommendation(
 )
 
 /**
- * A probability-based first move advisor for one-on-one Durak.
- * Unknown cards are treated as a uniformly shuffled pool; the estimate is not certainty.
+ * Estimates attack risk from the cards visible to the player.
+ * Unknown cards are treated as a uniformly shuffled pool, not as known facts.
  */
 object MoveAdvisor {
+    /** Backward-compatible helper for a two-player game. */
     fun recommendAttacks(
         hand: Collection<Card>,
         deckSize: DeckSize,
@@ -23,30 +24,68 @@ object MoveAdvisor {
         knownOpponentCards: Collection<Card>,
         opponentHandCount: Int,
         trumpSuit: Suit
+    ): List<AttackRecommendation> = recommendAttacksMultiplayer(
+        hand = hand,
+        deckSize = deckSize,
+        knownCards = knownCards,
+        knownOpponentCards = knownOpponentCards,
+        opponentHandCounts = listOf(opponentHandCount),
+        trumpSuit = trumpSuit
+    )
+
+    /**
+     * Estimates the chance that at least one opponent can beat each attack.
+     * Opponents' unknown hand slots are pooled because this recommendation answers
+     * whether any opponent can respond, regardless of which opponent holds the card.
+     */
+    fun recommendAttacksMultiplayer(
+        hand: Collection<Card>,
+        deckSize: DeckSize,
+        knownCards: Set<Card>,
+        knownOpponentCards: Collection<Card>,
+        opponentHandCounts: List<Int>,
+        trumpSuit: Suit
     ): List<AttackRecommendation> {
-        require(opponentHandCount >= 0) { "Opponent hand count cannot be negative" }
+        require(opponentHandCounts.all { it >= 0 }) {
+            "Opponent hand counts cannot be negative"
+        }
+
         val deck = DeckFactory.create(deckSize, shuffle = false).toSet()
         require(hand.all { it in deck }) { "Hand contains a card outside the selected deck" }
+        require(knownCards.all { it in deck }) { "Known cards contain a card outside the selected deck" }
         require(knownCards.containsAll(hand)) { "Own hand must be included in known cards" }
         require(knownCards.containsAll(knownOpponentCards)) {
             "Known opponent cards must be included in known cards"
         }
-        require(knownOpponentCards.size <= opponentHandCount) {
-            "Known opponent cards cannot exceed opponent hand count"
+        require(knownOpponentCards.size == knownOpponentCards.toSet().size) {
+            "Known opponent cards must not contain duplicates"
+        }
+
+        val totalOpponentCards = opponentHandCounts.sum()
+        require(knownOpponentCards.size <= totalOpponentCards) {
+            "Known opponent cards cannot exceed total opponent hand count"
         }
 
         val unknown = deck.filterNot { it in knownCards }
-        val unknownSlots = opponentHandCount - knownOpponentCards.size
+        val unknownSlots = totalOpponentCards - knownOpponentCards.size
+        require(unknownSlots <= unknown.size) {
+            "Opponent hand counts exceed the number of unknown cards"
+        }
 
         return hand.map { attack ->
-            val knownBeater = knownOpponentCards.any { CardRules.canBeat(it, attack, trumpSuit) }
-            val possibleBeaters = unknown.count { CardRules.canBeat(it, attack, trumpSuit) }
+            val knownBeater = knownOpponentCards.any {
+                CardRules.canBeat(it, attack, trumpSuit)
+            }
+            val possibleBeaters = unknown.count {
+                CardRules.canBeat(it, attack, trumpSuit)
+            }
             val chance = when {
                 knownBeater -> 1.0
                 unknownSlots == 0 || possibleBeaters == 0 -> 0.0
                 unknownSlots >= unknown.size -> 1.0
                 else -> probabilityOfAtLeastOne(unknown.size, possibleBeaters, unknownSlots)
             }
+
             AttackRecommendation(
                 card = attack,
                 chanceOpponentCanBeat = chance,
@@ -74,6 +113,7 @@ object MoveAdvisor {
         if (handCount >= total) return 1.0
         val losing = total - winning
         if (handCount > losing) return 1.0
+
         var probabilityOfNone = 1.0
         repeat(handCount) { index ->
             probabilityOfNone *= (losing - index).toDouble() / (total - index).toDouble()
