@@ -11,13 +11,24 @@ class MultiplayerGameTest {
         for (count in 2..6) {
             val config = GameConfig(playerCount = count)
             val state = GameFactory.create(config, (1..count).map { "p$it" })
+            val expectedHandSize = minOf(config.handLimit, (config.deckSize.cardCount - 1) / count)
             assertEquals(count, state.players.size)
-            assertTrue(state.players.all { it.hand.size == 6 })
+            assertTrue(state.players.all { it.hand.size == expectedHandSize })
+            assertEquals(state.trumpCard, state.drawPile.lastOrNull())
         }
     }
 
     @Test fun rejectsMoreThanSixPlayers() {
         assertFailsWith<IllegalArgumentException> { GameConfig(playerCount = 7) }
+    }
+
+    @Test fun sixPlayersWithTwentyFourCardDeckStartWithThreeCardsEach() {
+        val state = GameFactory.create(
+            GameConfig(deckSize = DeckSize.CARDS_24, playerCount = 6),
+            (1..6).map { "p$it" }
+        )
+        assertTrue(state.players.all { it.hand.size == 3 })
+        assertEquals(1, state.drawPile.size)
     }
 
     @Test fun refillOrderStartsWithAttackerAndEndsWithDefender() {
@@ -33,7 +44,7 @@ class MultiplayerGameTest {
         assertEquals(6, order.size)
     }
 
-    @Test fun throwInOrderDoesNotIncludeAttackerOrDefender() {
+    @Test fun everyPlayerExceptDefenderCanThrowIn() {
         val state = GameFactory.create(
             GameConfig(playerCount = 6),
             (1..6).map { "p$it" },
@@ -41,7 +52,8 @@ class MultiplayerGameTest {
             defenderIndex = 2
         )
         val order = state.throwInOrder()
-        assertTrue(order.none { it == 0 || it == 2 })
-        assertEquals(4, order.size)
+        assertEquals(5, order.size)
+        assertTrue(0 in order)
+        assertTrue(2 !in order)
     }
 }
