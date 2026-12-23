@@ -126,7 +126,7 @@ class MoveAdvisorTest {
             Card(Rank.NINE, Suit.SPADES),
             Card(Rank.NINE, Suit.CLUBS),
             Card(Rank.NINE, Suit.DIAMONDS),
-            Card(Rank.EIGHT, Suit.CLUBS)
+            Card(Rank.JACK, Suit.CLUBS)
         )
         val deck = DeckFactory.create(DeckSize.CARDS_24, shuffle = false).toSet()
         val knownCards = deck - unknownCards
