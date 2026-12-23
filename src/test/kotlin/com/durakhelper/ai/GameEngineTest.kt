@@ -129,6 +129,27 @@ class GameEngineTest {
         assertFalse(throwCard in withThrow.players[2].hand)
     }
 
+    @Test fun throwInCanMatchRankOfACardThatAlreadyDefended() {
+        val ready = readyForThrowIn(listOf(
+            Card(Rank.TEN, Suit.HEARTS),
+            Card(Rank.JACK, Suit.HEARTS)
+        )).let { current ->
+            current.copy(players = current.players.mapIndexed { index, player ->
+                if (index == 2) player.copy(hand = listOf(
+                    Card(Rank.TEN, Suit.CLUBS),
+                    Card(Rank.NINE, Suit.DIAMONDS)
+                )) else player
+            })
+        }
+        val throwCard = Card(Rank.TEN, Suit.CLUBS)
+
+        val after = GameEngine.throwIn(ready, throwCard)
+
+        assertEquals(2, after.table.size)
+        assertEquals(throwCard, after.table.last().attackCard)
+        assertFalse(throwCard in after.players[2].hand)
+    }
+
     @Test fun throwInRejectsUnmatchedRank() {
         val ready = readyForThrowIn()
         assertFailsWith<IllegalArgumentException> {

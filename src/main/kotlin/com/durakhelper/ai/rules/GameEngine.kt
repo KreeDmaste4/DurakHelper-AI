@@ -63,7 +63,9 @@ object GameEngine {
         require(playerIndex !in state.passedThrowInPlayers) { "This player has already passed" }
         require(state.table.size < state.roundAttackLimit) { "The defender's attack limit has been reached" }
         require(card in state.players[playerIndex].hand) { "Throw-in card is not in the player's hand" }
-        require(state.table.any { it.attackCard.rank == card.rank }) {
+        require(state.table.any { pair ->
+            pair.attackCard.rank == card.rank || pair.defenseCard?.rank == card.rank
+        }) {
             "A throw-in card must match a rank already on the table"
         }
 
