@@ -18,6 +18,7 @@ enum class RoundPhase {
 data class GameState(
     val config: GameConfig,
     val players: List<PlayerState>,
+    /** Includes the face-up trump card as the final card until it is drawn. */
     val drawPile: List<Card>,
     val trumpCard: Card?,
     val discardPile: List<Card> = emptyList(),
@@ -37,6 +38,9 @@ data class GameState(
         require(defenderIndex in players.indices) { "Invalid defender index" }
         require(attackerIndex != defenderIndex) { "Attacker and defender must differ" }
         require(currentPlayerIndex in players.indices) { "Invalid current player index" }
+        require(trumpCard == null || drawPile.lastOrNull() == trumpCard) {
+            "The trump card must be the bottom (last) card of the draw pile"
+        }
     }
 
     val playerCount: Int get() = players.size
@@ -44,22 +48,25 @@ data class GameState(
     /** Index of the next seat, moving clockwise. */
     fun nextPlayer(index: Int): Int = (index + 1) % playerCount
 
-    /** Active opponents who may throw in, in clockwise order after the defender. */
+    /**
+     * Players allowed to add attack cards, starting with the original attacker
+     * and continuing clockwise. The defender is never included.
+     */
     fun throwInOrder(): List<Int> = buildList {
-        var index = nextPlayer(defenderIndex)
-        repeat(playerCount - 2) {
-            if (players[index].hand.isNotEmpty()) add(index)
+        var index = attackerIndex
+        repeat(playerCount - 1) {
+            add(index)
             index = nextPlayer(index)
         }
-    }.filter { it != attackerIndex }
+    }.filter { it != defenderIndex }
 
     /** Refill order: attacker first, then clockwise seats, defender last. */
     fun refillOrder(): List<Int> = buildList {
         var index = attackerIndex
         repeat(playerCount - 1) {
-            if (players[index].hand.isNotEmpty()) add(index)
+            add(index)
             index = nextPlayer(index)
         }
-        if (players[defenderIndex].hand.isNotEmpty()) add(defenderIndex)
+        add(defenderIndex)
     }
 }
