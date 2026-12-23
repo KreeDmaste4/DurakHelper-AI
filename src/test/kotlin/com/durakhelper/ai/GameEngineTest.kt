@@ -156,13 +156,13 @@ class GameEngineTest {
     @Test fun throwInLimitUsesDefendersStartingHandSize() {
         val ready = readyForThrowIn(listOf(
             Card(Rank.TEN, Suit.HEARTS),
-            Card(Rank.JACK, Suit.HEARTS),
-            Card(Rank.QUEEN, Suit.HEARTS)
+            Card(Rank.JACK, Suit.CLUBS),
+            Card(Rank.QUEEN, Suit.DIAMONDS)
         ))
         val firstThrow = GameEngine.throwIn(ready, Card(Rank.NINE, Suit.CLUBS))
-        val afterFirstDefense = GameEngine.defend(firstThrow, Card(Rank.JACK, Suit.HEARTS))
+        val afterFirstDefense = GameEngine.defend(firstThrow, Card(Rank.JACK, Suit.CLUBS))
         val secondThrow = GameEngine.throwIn(afterFirstDefense, Card(Rank.NINE, Suit.DIAMONDS))
-        val afterSecondDefense = GameEngine.defend(secondThrow, Card(Rank.QUEEN, Suit.HEARTS))
+        val afterSecondDefense = GameEngine.defend(secondThrow, Card(Rank.QUEEN, Suit.DIAMONDS))
         assertEquals(3, afterSecondDefense.table.size)
         assertFailsWith<IllegalArgumentException> {
             GameEngine.throwIn(afterSecondDefense, Card(Rank.NINE, Suit.SPADES))
