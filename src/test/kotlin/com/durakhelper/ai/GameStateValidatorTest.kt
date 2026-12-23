@@ -25,6 +25,21 @@ class GameStateValidatorTest {
     }
 
     @Test
+    fun validatorDetectsTrumpIndicatorMissingFromAllPhysicalZones() {
+        val state = newGame()
+        val trump = requireNotNull(state.trumpCard)
+        val invalid = state.copy(
+            players = state.players.map { player ->
+                player.copy(hand = player.hand.filterNot { it == trump })
+            },
+            drawPile = state.drawPile.filterNot { it == trump }
+        )
+
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("Trump indicator card is not present in any game zone") })
+    }
+
+    @Test
     fun validatorDetectsDuplicateCardAcrossPlayerHands() {
         val state = newGame()
         val duplicate = state.players[0].hand.first()
