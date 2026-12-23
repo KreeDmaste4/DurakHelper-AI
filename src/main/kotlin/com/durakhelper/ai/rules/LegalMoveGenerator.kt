@@ -3,9 +3,11 @@ package com.durakhelper.ai.rules
 import com.durakhelper.ai.model.AttackPair
 import com.durakhelper.ai.model.Card
 import com.durakhelper.ai.model.GameMode
+import com.durakhelper.ai.model.GameState
+import com.durakhelper.ai.model.RoundPhase
 import com.durakhelper.ai.model.Suit
 
-enum class MoveType { ATTACK, THROW_IN, DEFEND, TAKE, TRANSFER }
+enum class MoveType { ATTACK, THROW_IN, DEFEND, TAKE, TRANSFER, PASS }
 
 data class LegalMove(
     val type: MoveType,
@@ -19,6 +21,47 @@ data class LegalMove(
  * maxCardsOnTable is the defender's hand size at the beginning of the round.
  */
 object LegalMoveGenerator {
+    /**
+     * Returns every legal action available to the player whose turn it is.
+     * The result is empty when the state is not awaiting a player action.
+     */
+    fun forCurrentPlayer(state: GameState): List<LegalMove> {
+        val playerIndex = state.currentPlayerIndex
+        val hand = state.players[playerIndex].hand
+        return when (state.phase) {
+            RoundPhase.ATTACK -> {
+                if (playerIndex != state.attackerIndex) emptyList()
+                else attacks(hand, state.table, state.roundAttackLimit)
+            }
+
+            RoundPhase.DEFENSE -> {
+                if (playerIndex != state.defenderIndex) return emptyList()
+                val uncovered = state.table.firstOrNull { it.defenseCard == null }
+                    ?: return emptyList()
+                val trump = state.trumpSuit ?: return emptyList()
+                defenses(hand, uncovered.attackCard, trump, canTake = true) +
+                    transfers(
+                        hand = hand,
+                        table = state.table,
+                        mode = state.config.mode,
+                        nextDefenderIndex = state.nextPlayer(state.defenderIndex),
+                        nextDefenderHandSize = state.players[state.nextPlayer(state.defenderIndex)].hand.size
+                    )
+            }
+
+            RoundPhase.THROW_IN -> {
+                if (playerIndex != state.throwInCursorIndex ||
+                    playerIndex == state.defenderIndex ||
+                    playerIndex in state.passedThrowInPlayers
+                ) return emptyList()
+                attacks(hand, state.table, state.roundAttackLimit) +
+                    LegalMove(MoveType.PASS, card = null)
+            }
+
+            RoundPhase.ROUND_FINISHED, RoundPhase.GAME_FINISHED -> emptyList()
+        }
+    }
+
     fun attacks(
         hand: Collection<Card>,
         table: List<AttackPair>,

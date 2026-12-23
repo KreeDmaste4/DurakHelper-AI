@@ -3,6 +3,11 @@ package com.durakhelper.ai
 import com.durakhelper.ai.model.AttackPair
 import com.durakhelper.ai.model.Card
 import com.durakhelper.ai.model.GameMode
+import com.durakhelper.ai.model.GameConfig
+import com.durakhelper.ai.model.GameFactory
+import com.durakhelper.ai.model.GameState
+import com.durakhelper.ai.model.RoundPhase
+import kotlin.random.Random
 import com.durakhelper.ai.model.Rank
 import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.rules.LegalMoveGenerator
@@ -12,6 +17,77 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class LegalMoveGeneratorTest {
+    private fun gameState(
+        phase: RoundPhase,
+        current: Int,
+        table: List<AttackPair> = emptyList(),
+        hands: List<List<Card>>
+    ): GameState {
+        val config = GameConfig(playerCount = 3)
+        val initial = GameFactory.create(config, listOf("p0", "p1", "p2"), Random(17), 0, 1)
+        return initial.copy(
+            players = initial.players.mapIndexed { index, player -> player.copy(hand = hands[index]) },
+            trumpCard = Card(Rank.ACE, Suit.SPADES),
+            attackerIndex = 0,
+            defenderIndex = 1,
+            currentPlayerIndex = current,
+            table = table,
+            phase = phase,
+            throwInCursorIndex = current,
+            roundAttackLimit = 6
+        )
+    }
+
+    @Test
+    fun stateAwareGeneratorReturnsOpeningAttacksForAttacker() {
+        val hand = listOf(Card(Rank.SIX, Suit.CLUBS), Card(Rank.ACE, Suit.HEARTS))
+        val state = gameState(RoundPhase.ATTACK, 0, hands = listOf(hand, emptyList(), emptyList()))
+
+        val moves = LegalMoveGenerator.forCurrentPlayer(state)
+
+        assertEquals(hand.toSet(), moves.mapNotNull { it.card }.toSet())
+        assertTrue(moves.all { it.type == MoveType.ATTACK })
+    }
+
+    @Test
+    fun stateAwareGeneratorIncludesDefenseTakeAndTransferChoices() {
+        val transfer = Card(Rank.SIX, Suit.SPADES)
+        val table = listOf(AttackPair(Card(Rank.SIX, Suit.CLUBS), null, 0))
+        val state = gameState(
+            RoundPhase.DEFENSE,
+            1,
+            table,
+            listOf(emptyList(), listOf(transfer), List(6) { Card(Rank.NINE, Suit.HEARTS) })
+        )
+
+        val moves = LegalMoveGenerator.forCurrentPlayer(state)
+
+        assertTrue(moves.any { it.type == MoveType.DEFEND && it.card == transfer })
+        assertTrue(moves.any { it.type == MoveType.TAKE })
+        assertTrue(moves.any { it.type == MoveType.TRANSFER && it.card == transfer && it.targetPlayerIndex == 2 })
+    }
+
+    @Test
+    fun stateAwareGeneratorOffersMatchingThrowInsAndPass() {
+        val throwCard = Card(Rank.TEN, Suit.CLUBS)
+        val table = listOf(AttackPair(
+            Card(Rank.NINE, Suit.HEARTS),
+            Card(Rank.TEN, Suit.HEARTS),
+            0
+        ))
+        val state = gameState(
+            RoundPhase.THROW_IN,
+            2,
+            table,
+            listOf(emptyList(), emptyList(), listOf(throwCard, Card(Rank.ACE, Suit.DIAMONDS)))
+        )
+
+        val moves = LegalMoveGenerator.forCurrentPlayer(state)
+
+        assertTrue(moves.any { it.type == MoveType.THROW_IN && it.card == throwCard })
+        assertEquals(1, moves.count { it.type == MoveType.PASS })
+    }
+
     @Test
     fun openingAttackCanUseAnyCardInHand() {
         val hand = listOf(Card(Rank.SIX, Suit.HEARTS), Card(Rank.ACE, Suit.CLUBS))
