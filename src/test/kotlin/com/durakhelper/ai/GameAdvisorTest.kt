@@ -354,6 +354,40 @@ class GameAdvisorTest {
             )
         }
     }
+
+    @Test
+    fun rejectsSameKnownCardAssignedToTwoDifferentOpponents() {
+        val state = newGame(players = 3)
+        val opponentIndices = state.players.indices
+            .filter { it != state.currentPlayerIndex }
+        val card = state.players[opponentIndices.first()].hand.first()
+
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                state,
+                knownOpponentHands = mapOf(
+                    opponentIndices[0] to listOf(card),
+                    opponentIndices[1] to listOf(card)
+                )
+            )
+        }
+    }
+
+    @Test
+    fun rejectsMoreKnownCardsThanOpponentHandCanContain() {
+        val state = newGame()
+        val tooManyCards = DeckFactory.create(state.config.deckSize, shuffle = false)
+            .filterNot { it in state.players[state.currentPlayerIndex].hand }
+            .take(state.players[state.defenderIndex].hand.size + 1)
+
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                state,
+                knownOpponentHands = mapOf(state.defenderIndex to tooManyCards)
+            )
+        }
+    }
+
     @Test
     fun transferRecommendationEvaluatesTheNewDefendersHand() {
         val scenario = (0..1000).firstNotNullOfOrNull { seed ->
