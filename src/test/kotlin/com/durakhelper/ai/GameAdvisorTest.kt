@@ -150,6 +150,33 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun spendingOneCardFromRankPairCostsMoreBecauseItRemovesFutureThrowInOption() {
+        val scenario = (0..500).firstNotNullOfOrNull { seed ->
+            val state = newGame(seed)
+            val hand = state.players[state.attackerIndex].hand
+            hand.firstNotNullOfOrNull { card ->
+                hand.firstOrNull { it.rank == card.rank && it != card }
+                    ?.let { card to it }
+            }?.let { Triple(state, it.first, it.second) }
+        } ?: error("Could not find a rank pair in generated hand")
+
+        val (state, card, companion) = scenario
+        val pairedCost = GameAdvisor.recommend(state)
+            .first { it.move.card == card }
+            .resourceCost
+
+        val attacker = state.attackerIndex
+        val players = state.players.toMutableList()
+        players[attacker] = players[attacker].copy(hand = players[attacker].hand - companion)
+        val withoutPairState = state.copy(players = players)
+        val singleCost = GameAdvisor.recommend(withoutPairState)
+            .first { it.move.card == card }
+            .resourceCost
+
+        assertEquals(4, pairedCost - singleCost)
+    }
+
+    @Test
     fun rejectsKnownCardsAssignedToCurrentPlayer() {
         val state = newGame()
         assertFailsWith<IllegalArgumentException> {

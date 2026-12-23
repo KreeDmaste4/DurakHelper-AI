@@ -137,8 +137,8 @@ object GameAdvisor {
 
     /**
      * Estimates the future value lost by spending a card.
-     * Trumps are more expensive while the draw pile is active; a singleton suit
-     * is kept as a useful option, while one of several equal-rank cards is easier to spend.
+     * Trumps are more expensive while the draw pile is active. The one-step lookahead
+     * also penalizes losing a rank pair or the last card of a non-trump suit.
      */
     private fun strategicCardCost(
         card: Card,
@@ -151,9 +151,27 @@ object GameAdvisor {
         } else {
             0
         }
-        val singletonSuitPenalty = if (hand.count { it.suit == card.suit } == 1) 3 else 0
-        val duplicateRankDiscount = if (hand.count { it.rank == card.rank } > 1) 2 else 0
-        return (card.rank.strength + trumpPremium + singletonSuitPenalty - duplicateRankDiscount)
-            .coerceAtLeast(1)
+        val optionsBefore = futureOptionValue(hand, trumpSuit)
+        val optionsAfter = futureOptionValue(hand - card, trumpSuit)
+        val lostFutureOptions = (optionsBefore - optionsAfter).coerceAtLeast(0)
+        return (card.rank.strength + trumpPremium + lostFutureOptions).coerceAtLeast(1)
+    }
+
+    /**
+     * Lightweight one-step hand evaluation: keep rank pairs for future throw-ins
+     * and preserve coverage of non-trump suits where possible.
+     */
+    private fun futureOptionValue(
+        hand: List<Card>,
+        trumpSuit: com.durakhelper.ai.model.Suit?
+    ): Int {
+        val rankPairOptions = hand.groupingBy { it.rank }.eachCount()
+            .values.sumOf { (it - 1).coerceAtLeast(0) } * 4
+        val nonTrumpSuitCoverage = hand.asSequence()
+            .map { it.suit }
+            .filter { it != trumpSuit }
+            .distinct()
+            .count() * 3
+        return rankPairOptions + nonTrumpSuitCoverage
     }
 }
