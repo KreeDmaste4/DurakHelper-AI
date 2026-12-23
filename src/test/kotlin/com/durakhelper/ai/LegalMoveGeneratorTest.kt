@@ -48,6 +48,32 @@ class LegalMoveGeneratorTest {
         assertTrue(moves.all { it.type == MoveType.DEFEND })
     }
 
+
+    @Test
+    fun defenderCanChooseToTakeInsteadOfDefending() {
+        val attack = Card(Rank.NINE, Suit.HEARTS)
+        val hand = listOf(Card(Rank.TEN, Suit.HEARTS), Card(Rank.SIX, Suit.CLUBS))
+        val moves = LegalMoveGenerator.defenses(
+            hand = hand,
+            attack = attack,
+            trumpSuit = Suit.SPADES,
+            canTake = true
+        )
+        assertTrue(moves.any { it.type == MoveType.DEFEND && it.card == Card(Rank.TEN, Suit.HEARTS) })
+        assertEquals(1, moves.count { it.type == MoveType.TAKE })
+        assertEquals(null, moves.single { it.type == MoveType.TAKE }.card)
+    }
+
+    @Test
+    fun takingIsNotOfferedWhenDisabled() {
+        val moves = LegalMoveGenerator.defenses(
+            hand = listOf(Card(Rank.TEN, Suit.HEARTS)),
+            attack = Card(Rank.NINE, Suit.HEARTS),
+            trumpSuit = Suit.SPADES
+        )
+        assertTrue(moves.none { it.type == MoveType.TAKE })
+    }
+
     @Test
     fun transferRequiresMatchingRankAndTargetsNextDefender() {
         val transferCard = Card(Rank.SIX, Suit.SPADES)

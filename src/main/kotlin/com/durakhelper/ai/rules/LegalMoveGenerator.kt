@@ -5,11 +5,11 @@ import com.durakhelper.ai.model.Card
 import com.durakhelper.ai.model.GameMode
 import com.durakhelper.ai.model.Suit
 
-enum class MoveType { ATTACK, THROW_IN, DEFEND, TRANSFER }
+enum class MoveType { ATTACK, THROW_IN, DEFEND, TAKE, TRANSFER }
 
 data class LegalMove(
     val type: MoveType,
-    val card: Card,
+    val card: Card?,
     /** Set for a transfer: the player who becomes the new defender. */
     val targetPlayerIndex: Int? = null
 )
@@ -36,9 +36,18 @@ object LegalMoveGenerator {
             .map { LegalMove(MoveType.THROW_IN, it) }
     }
 
-    fun defenses(hand: Collection<Card>, attack: Card, trumpSuit: Suit): List<LegalMove> =
-        MoveAdvisor.recommendDefenses(hand, attack, trumpSuit)
-            .map { LegalMove(MoveType.DEFEND, it) }
+    fun defenses(
+        hand: Collection<Card>,
+        attack: Card,
+        trumpSuit: Suit,
+        canTake: Boolean = false
+    ): List<LegalMove> = buildList {
+        addAll(
+            MoveAdvisor.recommendDefenses(hand, attack, trumpSuit)
+                .map { LegalMove(MoveType.DEFEND, it) }
+        )
+        if (canTake) add(LegalMove(MoveType.TAKE, card = null))
+    }
 
     /**
      * Transfer is only offered before any attack has been covered.
