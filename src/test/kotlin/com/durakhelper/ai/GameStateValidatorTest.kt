@@ -265,7 +265,6 @@ class GameStateValidatorTest {
 
         assertTrue(errors.any { it.contains("Throw-in phase current player must match the throw-in cursor") })
     }
-}
 
     @Test
     fun validatorRejectsDefenderAmongPlayersWhoPassedThrowIn() {
@@ -314,3 +313,4 @@ class GameStateValidatorTest {
         val errors = GameStateValidator.validate(invalid)
         assertTrue(errors.any { it.contains("A taken round must remain in the round-finished phase until resolved") })
     }
+}
