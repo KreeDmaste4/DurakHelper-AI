@@ -48,6 +48,8 @@ object GameStateValidator {
             errors += "Trump indicator card is missing"
         } else if (trump !in deck) {
             errors += "Trump indicator card is outside the configured deck"
+        } else if (trump !in allCards) {
+            errors += "Trump indicator card is not present in any game zone"
         }
 
         if (state.table.size > state.roundAttackLimit) {
