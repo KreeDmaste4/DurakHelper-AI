@@ -70,6 +70,27 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun defenseRecommendationEvaluatesRemainingHandForNextAttack() {
+        val initial = newGame(seed = 117, players = 3)
+        val attack = initial.players[initial.attackerIndex].hand.first()
+        val opened = GameEngine.attack(initial, attack)
+        val defenseCard = opened.players[opened.defenderIndex].hand.firstOrNull {
+            com.durakhelper.ai.rules.CardRules.canBeat(it, attack, requireNotNull(opened.trumpSuit))
+        } ?: return
+        val recommendations = GameAdvisor.recommend(opened)
+        val recommendation = recommendations.first {
+            it.move.type == MoveType.DEFEND && it.move.card == defenseCard
+        }
+        val remaining = opened.players[opened.defenderIndex].hand - defenseCard
+        assertTrue(recommendation.followUpPotential in 0.0..1.0)
+        if (remaining.isEmpty()) {
+            assertEquals(0.0, recommendation.followUpPotential)
+        } else {
+            assertTrue(recommendation.followUpPotential >= 0.0)
+        }
+    }
+
+    @Test
     fun throwInRecommendationsPlacePassAfterCardOptions() {
         val initial = newGame(players = 3)
         val attack = initial.players[initial.attackerIndex].hand.first()
