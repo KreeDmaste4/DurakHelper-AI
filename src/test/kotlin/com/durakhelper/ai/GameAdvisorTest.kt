@@ -436,4 +436,38 @@ class GameAdvisorTest {
         )
     }
 
+
+    @Test
+    fun rejectsKnownOpponentCardOutsideSelectedDeck() {
+        val state = newGame()
+        val cardOutside24CardDeck = Card(Rank.TWO, Suit.SPADES)
+
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                state,
+                knownOpponentHands = mapOf(state.defenderIndex to listOf(cardOutside24CardDeck))
+            )
+        }
+    }
+
+    @Test
+    fun rejectsDiscardPileCardListedAsKnownOpponentCard() {
+        val initial = newGame()
+        val attack = initial.players[initial.attackerIndex].hand.first()
+        val opened = GameEngine.attack(initial, attack)
+        val defended = opened.players[opened.defenderIndex].hand.firstOrNull {
+            com.durakhelper.ai.rules.CardRules.canBeat(it, attack, requireNotNull(opened.trumpSuit))
+        } ?: error("Could not find a legal defense")
+        val defendedState = GameEngine.defend(opened, defended)
+        val finished = GameEngine.finishRound(GameEngine.passThrowIn(defendedState))
+        val discardedCard = finished.discardPile.first()
+
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                finished,
+                knownOpponentHands = mapOf(finished.defenderIndex to listOf(discardedCard))
+            )
+        }
+    }
+
 }
