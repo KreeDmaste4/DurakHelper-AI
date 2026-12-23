@@ -174,6 +174,54 @@ class GameStateValidatorTest {
     }
 
     @Test
+    fun validatorDetectsFinishedGameWithCardsStillInDrawPile() {
+        val state = newGame()
+        val invalid = state.copy(
+            phase = RoundPhase.GAME_FINISHED,
+            table = emptyList(),
+            loserIndex = state.players.indices.first()
+        )
+
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("Finished game cannot have cards remaining in the draw pile") })
+    }
+
+    @Test
+    fun validatorRequiresFinishedGameLoserToMatchRemainingPlayer() {
+        val state = newGame()
+        val winnerIndex = state.players.indices.first()
+        val winnerCard = state.players[winnerIndex].hand.first()
+        val allOtherCards = state.players.flatMapIndexed { index, player ->
+            if (index == winnerIndex) player.hand.drop(1) else player.hand
+        } + state.drawPile + state.discardPile
+
+        val finished = state.copy(
+            players = state.players.mapIndexed { index, player ->
+                player.copy(hand = if (index == winnerIndex) listOf(winnerCard) else emptyList())
+            },
+            drawPile = emptyList(),
+            discardPile = allOtherCards,
+            table = emptyList(),
+            phase = RoundPhase.GAME_FINISHED,
+            loserIndex = winnerIndex
+        )
+        assertTrue(GameStateValidator.validate(finished).isEmpty())
+
+        val invalid = finished.copy(loserIndex = state.nextPlayer(winnerIndex))
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("Finished game loser must match the only player with cards") })
+    }
+
+    @Test
+    fun validatorRejectsLoserBeforeGameFinished() {
+        val state = newGame()
+        val invalid = state.copy(loserIndex = state.attackerIndex)
+
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("A loser can only be assigned after the game has finished") })
+    }
+
+    @Test
     fun validatorDetectsWrongCurrentPlayerDuringOpeningAttack() {
         val state = newGame()
         val invalid = state.copy(currentPlayerIndex = state.defenderIndex)
