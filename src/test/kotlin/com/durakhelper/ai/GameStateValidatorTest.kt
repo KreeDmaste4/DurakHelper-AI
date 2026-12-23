@@ -1,24 +1,25 @@
 package com.durakhelper.ai
 
 import com.durakhelper.ai.model.*
+import com.durakhelper.ai.rules.CardRules
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.GameStateValidator
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class GameStateValidatorTest {
-    private fun newGame() = GameFactory.create(
-        GameConfig(playerCount = 2),
-        listOf("player-0", "player-1"),
-        Random(1234)
+    private fun newGame(playerCount: Int = 2, seed: Int = 1234) = GameFactory.create(
+        GameConfig(playerCount = playerCount),
+        (0 until playerCount).map { "player-$it" },
+        Random(seed)
     )
 
     @Test
     fun freshGameContainsEveryCardExactlyOnce() {
         val state = newGame()
-
         assertTrue(GameStateValidator.validate(state).isEmpty())
         GameStateValidator.requireValid(state)
     }
@@ -30,9 +31,7 @@ class GameStateValidatorTest {
         val changedPlayers = state.players.mapIndexed { index, player ->
             if (index == 1) player.copy(hand = player.hand.drop(1) + duplicate) else player
         }
-
         val errors = GameStateValidator.validate(state.copy(players = changedPlayers))
-
         assertTrue(errors.any { it.contains("more than one zone") })
     }
 
@@ -42,9 +41,7 @@ class GameStateValidatorTest {
         val changedPlayers = state.players.mapIndexed { index, player ->
             if (index == 0) player.copy(hand = player.hand.drop(1)) else player
         }
-
         val errors = GameStateValidator.validate(state.copy(players = changedPlayers))
-
         assertTrue(errors.any { it.contains("missing from all game zones") })
     }
 
@@ -54,12 +51,95 @@ class GameStateValidatorTest {
         val attackerCard = state.players[state.attackerIndex].hand.first()
         val opened = GameEngine.attack(state, attackerCard)
         val taken = GameEngine.take(opened)
-
         assertTrue(GameStateValidator.validate(taken).isEmpty())
         assertEquals(state.config.deckSize.cardCount,
             taken.players.sumOf { it.hand.size } + taken.drawPile.size +
                 taken.discardPile.size + taken.table.sumOf {
                     1 + if (it.defenseCard == null) 0 else 1
                 })
+    }
+
+    @Test
+    fun successfulDefenseAndRoundRefillPreserveEveryCard() {
+        val scenario = (0..500).firstNotNullOfOrNull { seed ->
+            val state = newGame(seed = seed)
+            val attackerCard = state.players[state.attackerIndex].hand.firstOrNull { attack ->
+                state.players[state.defenderIndex].hand.any { defense ->
+                    CardRules.canBeat(defense, attack, requireNotNull(state.trumpSuit))
+                }
+            } ?: return@firstNotNullOfOrNull null
+            val defenseCard = state.players[state.defenderIndex].hand.first {
+                CardRules.canBeat(it, attackerCard, requireNotNull(state.trumpSuit))
+            }
+            Triple(state, attackerCard, defenseCard)
+        }
+        assertNotNull(scenario, "Could not find a deterministic opening with a legal defense")
+
+        val (initial, attackCard, defenseCard) = scenario
+        val opened = GameEngine.attack(initial, attackCard)
+        assertTrue(GameStateValidator.validate(opened).isEmpty())
+
+        val defended = GameEngine.defend(opened, defenseCard)
+        assertTrue(GameStateValidator.validate(defended).isEmpty())
+
+        val passed = GameEngine.passThrowIn(defended)
+        assertTrue(GameStateValidator.validate(passed).isEmpty())
+
+        val finished = GameEngine.finishRound(passed)
+        assertTrue(GameStateValidator.validate(finished).isEmpty())
+        assertEquals(initial.config.deckSize.cardCount,
+            finished.players.sumOf { it.hand.size } + finished.drawPile.size +
+                finished.discardPile.size + finished.table.sumOf {
+                    1 + if (it.defenseCard == null) 0 else 1
+                })
+    }
+
+    @Test
+    fun transferPreservesEveryCardAcrossAllZones() {
+        val initial = newGame(playerCount = 3, seed = 71)
+        val attackCard = initial.players[initial.attackerIndex].hand.firstOrNull { attack ->
+            initial.players[initial.defenderIndex].hand.any { it.rank == attack.rank }
+        } ?: error("Seed should provide a transfer card")
+        val transferCard = initial.players[initial.defenderIndex].hand.first { it.rank == attackCard.rank }
+
+        val opened = GameEngine.attack(initial, attackCard)
+        val transferred = GameEngine.transfer(opened, transferCard)
+
+        assertTrue(GameStateValidator.validate(opened).isEmpty())
+        assertTrue(GameStateValidator.validate(transferred).isEmpty())
+        assertEquals(2, transferred.defenderIndex)
+    }
+
+    @Test
+    fun throwInPreservesEveryCardAfterAttackerPasses() {
+        val scenario = (0..1000).firstNotNullOfOrNull { seed ->
+            val initial = newGame(playerCount = 3, seed = seed)
+            val trump = requireNotNull(initial.trumpSuit)
+            val candidate = initial.players[initial.attackerIndex].hand.firstNotNullOfOrNull { attack ->
+                val firstDefense = initial.players[initial.defenderIndex].hand.firstOrNull {
+                    CardRules.canBeat(it, attack, trump)
+                } ?: return@firstNotNullOfOrNull null
+                val throwCard = initial.players[2].hand.firstOrNull { it.rank == attack.rank }
+                    ?: return@firstNotNullOfOrNull null
+                val secondDefense = initial.players[initial.defenderIndex].hand.firstOrNull {
+                    it != firstDefense && CardRules.canBeat(it, throwCard, trump)
+                } ?: return@firstNotNullOfOrNull null
+                Triple(attack, firstDefense, Pair(throwCard, secondDefense))
+            } ?: return@firstNotNullOfOrNull null
+            initial to candidate
+        }
+        assertNotNull(scenario, "Could not find a deterministic legal throw-in scenario")
+
+        val (initial, cards) = scenario
+        val (attackCard, firstDefense, throwAndDefense) = cards
+        val opened = GameEngine.attack(initial, attackCard)
+        val defended = GameEngine.defend(opened, firstDefense)
+        val attackerPassed = GameEngine.passThrowIn(defended)
+        val thrownIn = GameEngine.throwIn(attackerPassed, throwAndDefense.first)
+
+        assertTrue(GameStateValidator.validate(opened).isEmpty())
+        assertTrue(GameStateValidator.validate(defended).isEmpty())
+        assertTrue(GameStateValidator.validate(attackerPassed).isEmpty())
+        assertTrue(GameStateValidator.validate(thrownIn).isEmpty())
     }
 }
