@@ -1,6 +1,7 @@
 package com.durakhelper.ai.rules
 
 import com.durakhelper.ai.model.Card
+import com.durakhelper.ai.model.DeckFactory
 import com.durakhelper.ai.model.GameState
 
 /**
