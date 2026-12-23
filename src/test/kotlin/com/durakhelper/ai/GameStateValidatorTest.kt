@@ -144,6 +144,21 @@ class GameStateValidatorTest {
     }
 
     @Test
+    fun validatorDetectsDefenseCardThatCannotBeatItsAttack() {
+        val state = newGame()
+        val attack = state.players[state.attackerIndex].hand.first()
+        val invalid = state.copy(
+            table = listOf(AttackPair(attack, attack, state.attackerIndex)),
+            phase = RoundPhase.THROW_IN,
+            currentPlayerIndex = state.attackerIndex,
+            throwInCursorIndex = state.attackerIndex
+        )
+        val errors = GameStateValidator.validate(invalid)
+
+        assertTrue(errors.any { it.contains("does not legally beat its attack") })
+    }
+
+    @Test
     fun validatorDetectsWrongCurrentPlayerDuringOpeningAttack() {
         val state = newGame()
         val invalid = state.copy(currentPlayerIndex = state.defenderIndex)
