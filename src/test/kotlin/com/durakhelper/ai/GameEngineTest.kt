@@ -104,16 +104,13 @@ class GameEngineTest {
             GameEngine.transfer(before.copy(players = players), Card(Rank.SIX, Suit.SPADES))
         }
     }
+
     private fun readyForThrowIn(defenderHand: List<Card> = listOf(Card(Rank.TEN, Suit.HEARTS))): GameState {
         val opened = GameEngine.attack(state(), Card(Rank.NINE, Suit.HEARTS))
         val prepared = opened.copy(players = opened.players.mapIndexed { i, p ->
             when (i) {
                 1 -> p.copy(hand = defenderHand)
-                2 -> p.copy(hand = listOf(
-                    Card(Rank.NINE, Suit.CLUBS),
-                    Card(Rank.NINE, Suit.DIAMONDS),
-                    Card(Rank.NINE, Suit.SPADES)
-                ))
+                2 -> p.copy(hand = listOf(Card(Rank.NINE, Suit.CLUBS), Card(Rank.NINE, Suit.DIAMONDS), Card(Rank.NINE, Suit.SPADES)))
                 else -> p
             }
         })
@@ -169,4 +166,62 @@ class GameEngineTest {
         }
     }
 
+    @Test fun defenderCanTakeAllCardsFromTheTable() {
+        val opened = GameEngine.attack(state(), Card(Rank.NINE, Suit.HEARTS))
+        val withDefense = opened.copy(table = listOf(
+            AttackPair(Card(Rank.NINE, Suit.HEARTS), Card(Rank.TEN, Suit.HEARTS), 0)
+        ), currentPlayerIndex = 1)
+        val beforeHand = withDefense.players[1].hand
+        val taken = GameEngine.take(withDefense)
+        assertEquals(emptyList(), taken.table)
+        assertEquals(beforeHand + listOf(Card(Rank.NINE, Suit.HEARTS), Card(Rank.TEN, Suit.HEARTS)), taken.players[1].hand)
+        assertTrue(taken.roundWasTaken)
+        assertEquals(RoundPhase.ROUND_FINISHED, taken.phase)
+    }
+
+    @Test fun successfulRoundDiscardsTableAndRefillsInAttackerClockwiseDefenderOrder() {
+        val cards = listOf(Card(Rank.SIX, Suit.CLUBS), Card(Rank.SEVEN, Suit.CLUBS), Card(Rank.EIGHT, Suit.CLUBS))
+        val before = state().copy(
+            players = state().players.map { it.copy(hand = emptyList()) },
+            drawPile = cards,
+            table = listOf(AttackPair(Card(Rank.NINE, Suit.HEARTS), Card(Rank.TEN, Suit.HEARTS), 0)),
+            phase = RoundPhase.ROUND_FINISHED
+        )
+        val after = GameEngine.finishRound(before)
+        assertEquals(cards[0], after.players[0].hand.single())
+        assertEquals(cards[1], after.players[2].hand.single())
+        assertEquals(cards[2], after.players[1].hand.single())
+        assertEquals(listOf(Card(Rank.NINE, Suit.HEARTS), Card(Rank.TEN, Suit.HEARTS)), after.discardPile)
+        assertEquals(RoundPhase.ATTACK, after.phase)
+        assertEquals(1, after.attackerIndex)
+        assertEquals(2, after.defenderIndex)
+    }
+
+    @Test fun takenRoundKeepsTableCardsInDefendersHandAndNextPlayerAttacks() {
+        val before = state().copy(
+            players = state().players.mapIndexed { i, p -> if (i == 1) p.copy(hand = emptyList()) else p },
+            drawPile = emptyList(),
+            table = listOf(AttackPair(Card(Rank.NINE, Suit.HEARTS), null, 0)),
+            currentPlayerIndex = 1,
+            phase = RoundPhase.ROUND_FINISHED,
+            roundWasTaken = true
+        )
+        val after = GameEngine.finishRound(before)
+        assertTrue(Card(Rank.NINE, Suit.HEARTS) in after.players[1].hand)
+        assertTrue(after.discardPile.isEmpty())
+        assertEquals(2, after.attackerIndex)
+        assertEquals(0, after.defenderIndex)
+    }
+
+    @Test fun gameDoesNotFinishWhileDrawPileCanStillRefillHands() {
+        val before = state().copy(
+            players = state().players.mapIndexed { i, p -> if (i == 0) p.copy(hand = emptyList()) else p },
+            drawPile = listOf(Card(Rank.SIX, Suit.CLUBS)),
+            table = emptyList(),
+            phase = RoundPhase.ROUND_FINISHED
+        )
+        val after = GameEngine.finishRound(before)
+        assertEquals(RoundPhase.ATTACK, after.phase)
+        assertEquals(1, after.players[0].hand.size)
+    }
 }

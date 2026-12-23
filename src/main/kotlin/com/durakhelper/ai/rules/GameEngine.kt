@@ -24,6 +24,7 @@ object GameEngine {
             throwInCursorIndex = state.attackerIndex,
             passedThrowInPlayers = emptySet(),
             roundAttackLimit = state.players[state.defenderIndex].hand.size,
+            roundWasTaken = false,
             phase = RoundPhase.DEFENSE
         )
     }
@@ -31,7 +32,7 @@ object GameEngine {
     fun defend(state: GameState, card: Card): GameState {
         require(state.phase == RoundPhase.DEFENSE) { "The game is not waiting for a defense" }
         require(state.currentPlayerIndex == state.defenderIndex) { "Only the defender can defend" }
-        require(card in state.players[state.defenderIndex].hand) { "Defense card is not in the defender's hand" }
+        require(card in state.players[state.defenderIndex].hand) { "Defense card is not in the player's hand" }
         val trump = requireNotNull(state.trumpSuit) { "Trump suit is not set" }
         val targetIndex = state.table.indexOfFirst { it.defenseCard == null }
         require(targetIndex >= 0) { "There are no uncovered attacks" }
@@ -99,6 +100,81 @@ object GameEngine {
                 currentPlayerIndex = next
             )
         }
+    }
+
+    /** The defender takes every attack and defense card currently on the table. */
+    fun take(state: GameState): GameState {
+        require(state.phase == RoundPhase.DEFENSE) { "The game is not waiting for the defender" }
+        require(state.currentPlayerIndex == state.defenderIndex) { "Only the defender can take the cards" }
+        require(state.table.isNotEmpty()) { "There are no cards to take" }
+
+        val takenCards = state.table.flatMap { pair ->
+            listOfNotNull(pair.attackCard, pair.defenseCard)
+        }
+        val players = state.players.toMutableList()
+        val defender = state.defenderIndex
+        players[defender] = players[defender].copy(hand = players[defender].hand + takenCards)
+        return state.copy(
+            players = players,
+            table = emptyList(),
+            currentPlayerIndex = defender,
+            roundWasTaken = true,
+            phase = RoundPhase.ROUND_FINISHED
+        )
+    }
+
+    /**
+     * Resolves a completed round and refills hands in the required order.
+     * The physical trump card is not added separately: it is already in the draw pile or a hand.
+     */
+    fun finishRound(state: GameState): GameState {
+        require(state.phase == RoundPhase.ROUND_FINISHED) { "The round is not finished" }
+
+        val players = state.players.toMutableList()
+        var remainingDrawPile = state.drawPile
+        for (playerIndex in state.refillOrder()) {
+            while (players[playerIndex].hand.size < state.config.handLimit && remainingDrawPile.isNotEmpty()) {
+                players[playerIndex] = players[playerIndex].copy(
+                    hand = players[playerIndex].hand + remainingDrawPile.first()
+                )
+                remainingDrawPile = remainingDrawPile.drop(1)
+            }
+        }
+
+        val completedCards = if (state.roundWasTaken) emptyList() else state.table.flatMap { pair ->
+            listOfNotNull(pair.attackCard, pair.defenseCard)
+        }
+        val remainingPlayers = players.indices.filter { players[it].hand.isNotEmpty() }
+        val gameFinished = remainingDrawPile.isEmpty() && remainingPlayers.size <= 1
+
+        if (gameFinished) {
+            return state.copy(
+                players = players,
+                drawPile = remainingDrawPile,
+                discardPile = state.discardPile + completedCards,
+                table = emptyList(),
+                phase = RoundPhase.GAME_FINISHED,
+                loserIndex = remainingPlayers.singleOrNull()
+            )
+        }
+
+        val nextAttacker = if (state.roundWasTaken) state.nextPlayer(state.defenderIndex) else state.defenderIndex
+        val nextDefender = state.nextPlayer(nextAttacker)
+        return state.copy(
+            players = players,
+            drawPile = remainingDrawPile,
+            discardPile = state.discardPile + completedCards,
+            attackerIndex = nextAttacker,
+            defenderIndex = nextDefender,
+            currentPlayerIndex = nextAttacker,
+            table = emptyList(),
+            throwInCursorIndex = nextAttacker,
+            passedThrowInPlayers = emptySet(),
+            roundAttackLimit = players[nextDefender].hand.size,
+            roundWasTaken = false,
+            loserIndex = null,
+            phase = RoundPhase.ATTACK
+        )
     }
 
     /** Transfers the attack to the next clockwise player. */
