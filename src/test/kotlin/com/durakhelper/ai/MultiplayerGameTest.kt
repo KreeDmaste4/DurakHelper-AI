@@ -4,6 +4,7 @@ import com.durakhelper.ai.model.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MultiplayerGameTest {
@@ -11,9 +12,9 @@ class MultiplayerGameTest {
         val expectedDecks = mapOf(
             2 to DeckSize.CARDS_24,
             3 to DeckSize.CARDS_24,
-            4 to DeckSize.CARDS_36,
+            4 to DeckSize.CARDS_24,
             5 to DeckSize.CARDS_36,
-            6 to DeckSize.CARDS_52
+            6 to DeckSize.CARDS_36
         )
         for (count in 2..6) {
             val config = GameConfig(playerCount = count)
@@ -21,13 +22,27 @@ class MultiplayerGameTest {
             val state = GameFactory.create(config, (1..count).map { "p$it" })
             assertEquals(count, state.players.size)
             assertTrue(state.players.all { it.hand.size == 6 })
-            assertEquals(state.trumpCard, state.drawPile.lastOrNull())
+            assertNotNull(state.trumpCard)
+            assertEquals(state.trumpCard.suit, state.trumpSuit)
+            val allCards = state.players.flatMap { it.hand } + state.drawPile
+            assertTrue(state.trumpCard in allCards)
+            assertEquals(config.deckSize.cardCount, allCards.size)
         }
     }
 
-    @Test fun rejectsTwentyFourCardDeckForSixPlayers() {
+    @Test fun sixPlayersCanReceiveSixCardsFromThirtySixCardDeck() {
+        val state = GameFactory.create(
+            GameConfig(playerCount = 6),
+            (1..6).map { "p$it" }
+        )
+        assertTrue(state.drawPile.isEmpty())
+        assertTrue(state.players.all { it.hand.size == 6 })
+        assertNotNull(state.trumpSuit)
+    }
+
+    @Test fun rejectsTwentyFourCardDeckForFivePlayers() {
         assertFailsWith<IllegalArgumentException> {
-            GameConfig(playerCount = 6, deckSize = DeckSize.CARDS_24)
+            GameConfig(playerCount = 5, deckSize = DeckSize.CARDS_24)
         }
     }
 
