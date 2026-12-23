@@ -85,7 +85,9 @@ object GameAdvisor {
                     MoveRecommendation(
                         move = move,
                         estimatedRisk = estimate.chanceOpponentCanBeat,
-                        resourceCost = estimate.resourceCost,
+                        resourceCost = strategicCardCost(
+                            requireNotNull(move.card), ownHand, state.trumpSuit, state.drawPile.size
+                        ),
                         explanation = "Вероятность, что соперник сможет побить карту: " +
                             "${(estimate.chanceOpponentCanBeat * 100).toInt()}%"
                     )
@@ -96,7 +98,7 @@ object GameAdvisor {
                     MoveRecommendation(
                         move = move,
                         estimatedRisk = 0.0,
-                        resourceCost = cardCost(card, state.trumpSuit),
+                        resourceCost = strategicCardCost(card, ownHand, state.trumpSuit, state.drawPile.size),
                         explanation = "Защита с расходом одной карты"
                     )
                 }
@@ -113,7 +115,7 @@ object GameAdvisor {
                     MoveRecommendation(
                         move = move,
                         estimatedRisk = 0.0,
-                        resourceCost = cardCost(card, state.trumpSuit) + 5,
+                        resourceCost = strategicCardCost(card, ownHand, state.trumpSuit, state.drawPile.size) + 5,
                         explanation = "Перевести атаку на игрока ${(move.targetPlayerIndex ?: -1) + 1}"
                     )
                 }
@@ -133,6 +135,25 @@ object GameAdvisor {
         )
     }
 
-    private fun cardCost(card: Card, trumpSuit: com.durakhelper.ai.model.Suit?): Int =
-        card.rank.strength + if (card.suit == trumpSuit) 20 else 0
+    /**
+     * Estimates the future value lost by spending a card.
+     * Trumps are more expensive while the draw pile is active; a singleton suit
+     * is kept as a useful option, while one of several equal-rank cards is easier to spend.
+     */
+    private fun strategicCardCost(
+        card: Card,
+        hand: List<Card>,
+        trumpSuit: com.durakhelper.ai.model.Suit?,
+        drawPileSize: Int
+    ): Int {
+        val trumpPremium = if (card.suit == trumpSuit) {
+            if (drawPileSize > 0) 20 else 12
+        } else {
+            0
+        }
+        val singletonSuitPenalty = if (hand.count { it.suit == card.suit } == 1) 3 else 0
+        val duplicateRankDiscount = if (hand.count { it.rank == card.rank } > 1) 2 else 0
+        return (card.rank.strength + trumpPremium + singletonSuitPenalty - duplicateRankDiscount)
+            .coerceAtLeast(1)
+    }
 }

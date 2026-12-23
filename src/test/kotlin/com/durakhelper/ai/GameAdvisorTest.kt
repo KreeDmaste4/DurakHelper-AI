@@ -121,6 +121,35 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun trumpIsMoreExpensiveToSpendWhileDrawPileIsActive() {
+        val scenario = (0..500).firstNotNullOfOrNull { seed ->
+            val initial = newGame(seed)
+            val attack = initial.players[initial.attackerIndex].hand.first()
+            val opened = GameEngine.attack(initial, attack)
+            val trumpDefense = opened.players[opened.defenderIndex].hand.firstOrNull {
+                it.suit == opened.trumpSuit &&
+                    com.durakhelper.ai.rules.CardRules.canBeat(it, attack, requireNotNull(opened.trumpSuit))
+            }
+            trumpDefense?.let { Triple(opened, attack, it) }
+        } ?: error("Could not find a trump defense scenario")
+
+        val (opened, _, trumpCard) = scenario
+        val activePileCost = GameAdvisor.recommend(opened)
+            .first { it.move.type == MoveType.DEFEND && it.move.card == trumpCard }
+            .resourceCost
+
+        val emptyPileState = opened.copy(
+            drawPile = emptyList(),
+            discardPile = opened.discardPile + opened.drawPile
+        )
+        val emptyPileCost = GameAdvisor.recommend(emptyPileState)
+            .first { it.move.type == MoveType.DEFEND && it.move.card == trumpCard }
+            .resourceCost
+
+        assertEquals(8, activePileCost - emptyPileCost)
+    }
+
+    @Test
     fun rejectsKnownCardsAssignedToCurrentPlayer() {
         val state = newGame()
         assertFailsWith<IllegalArgumentException> {
