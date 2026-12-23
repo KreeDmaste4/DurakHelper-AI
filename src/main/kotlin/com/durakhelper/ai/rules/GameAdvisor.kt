@@ -40,9 +40,8 @@ object GameAdvisor {
         val visibleTableCards = state.table.flatMap {
             listOfNotNull(it.attackCard, it.defenseCard)
         }
-        val knownCards = buildSet {
+        // The face-down draw pile is unknown information, so it must remain in the probability pool.\n        val knownCards = buildSet {
             addAll(ownHand)
-            addAll(state.drawPile)
             addAll(state.discardPile)
             addAll(visibleTableCards)
             addAll(knownOpponentCards)
