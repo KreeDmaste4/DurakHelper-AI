@@ -119,6 +119,33 @@ class MoveAdvisorTest {
 
 
     @Test
+    fun multiplayerProbabilityPoolsUnknownCardsAcrossOpponents() {
+        val attack = Card(Rank.NINE, Suit.HEARTS)
+        val unknownCards = setOf(
+            Card(Rank.TEN, Suit.HEARTS),
+            Card(Rank.NINE, Suit.SPADES),
+            Card(Rank.NINE, Suit.CLUBS),
+            Card(Rank.NINE, Suit.DIAMONDS),
+            Card(Rank.EIGHT, Suit.CLUBS)
+        )
+        val deck = DeckFactory.create(DeckSize.CARDS_24, shuffle = false).toSet()
+        val knownCards = deck - unknownCards
+
+        val recommendation = MoveAdvisor.recommendAttacksMultiplayer(
+            hand = listOf(attack),
+            deckSize = DeckSize.CARDS_24,
+            knownCards = knownCards,
+            knownOpponentCards = emptyList(),
+            opponentHandCounts = listOf(1, 2),
+            trumpSuit = Suit.SPADES
+        ).single()
+
+        // Two of five unseen cards beat the attack. Three cards are dealt across
+        // two opponents, so the chance of at least one beater is 1 - 1/10 = 0.9.
+        assertEquals(0.9, recommendation.chanceOpponentCanBeat, 1e-12)
+    }
+
+    @Test
     fun multiplayerAdvisorRejectsOwnCardListedAsOpponentCard() {
         val attack = Card(Rank.NINE, Suit.HEARTS)
         val ownCard = Card(Rank.TEN, Suit.HEARTS)
