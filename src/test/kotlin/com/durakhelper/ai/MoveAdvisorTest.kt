@@ -18,7 +18,7 @@ class MoveAdvisorTest {
         val hand = listOf(highRisk, lowRisk)
         val recommendations = MoveAdvisor.recommendAttacks(
             hand, DeckSize.CARDS_24, DeckFactory.create(DeckSize.CARDS_24, shuffle = false).toSet(),
-            emptyList(), 1, Suit.SPADES
+            emptyList(), 0, Suit.SPADES
         )
         assertEquals(lowRisk, recommendations.first().card)
         assertEquals(0.0, recommendations.first().chanceOpponentCanBeat, 0.0)
