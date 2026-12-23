@@ -3,9 +3,10 @@ package com.durakhelper.ai.rules
 import com.durakhelper.ai.model.Card
 import com.durakhelper.ai.model.DeckFactory
 import com.durakhelper.ai.model.GameState
+import com.durakhelper.ai.model.RoundPhase
 
 /**
- * Checks that the physical deck is represented exactly once across all game zones.
+ * Checks physical card conservation and the structural invariants of a game snapshot.
  * The trump indicator is metadata pointing to a physical card, so it is not counted
  * as a separate zone.
  */
@@ -47,6 +48,62 @@ object GameStateValidator {
             errors += "Trump indicator card is missing"
         } else if (trump !in deck) {
             errors += "Trump indicator card is outside the configured deck"
+        }
+
+        if (state.table.size > state.roundAttackLimit) {
+            errors += "Table has more attacks than the round attack limit"
+        }
+
+        when (state.phase) {
+            RoundPhase.ATTACK -> {
+                if (state.currentPlayerIndex != state.attackerIndex) {
+                    errors += "Opening attack phase must belong to the attacker"
+                }
+                if (state.table.isNotEmpty()) {
+                    errors += "Opening attack phase must have an empty table"
+                }
+            }
+
+            RoundPhase.DEFENSE -> {
+                if (state.currentPlayerIndex != state.defenderIndex) {
+                    errors += "Defense phase must belong to the defender"
+                }
+                if (state.table.isEmpty()) {
+                    errors += "Defense phase must have at least one attack on the table"
+                } else if (state.table.none { it.defenseCard == null }) {
+                    errors += "Defense phase must contain an uncovered attack"
+                }
+            }
+
+            RoundPhase.THROW_IN -> {
+                if (state.table.isEmpty() || state.table.any { it.defenseCard == null }) {
+                    errors += "Throw-in phase requires every table attack to be covered"
+                }
+                if (state.currentPlayerIndex != state.throwInCursorIndex) {
+                    errors += "Throw-in phase current player must match the throw-in cursor"
+                }
+                if (state.currentPlayerIndex == state.defenderIndex) {
+                    errors += "The defender cannot take a throw-in turn"
+                }
+                if (state.currentPlayerIndex in state.passedThrowInPlayers) {
+                    errors += "A player who passed cannot take another throw-in turn"
+                }
+            }
+
+            RoundPhase.ROUND_FINISHED -> {
+                if (state.currentPlayerIndex != state.defenderIndex) {
+                    errors += "Finished round must leave the turn on the defender"
+                }
+                if (state.table.any { it.defenseCard == null }) {
+                    errors += "A round cannot finish with uncovered attacks"
+                }
+            }
+
+            RoundPhase.GAME_FINISHED -> {
+                if (state.table.isNotEmpty()) {
+                    errors += "Finished game cannot have cards remaining on the table"
+                }
+            }
         }
 
         return errors
