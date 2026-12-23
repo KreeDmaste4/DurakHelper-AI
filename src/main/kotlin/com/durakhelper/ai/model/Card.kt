@@ -29,7 +29,7 @@ enum class DeckSize(val cardCount: Int) {
         fun forPlayers(playerCount: Int, handLimit: Int = 6): DeckSize {
             require(playerCount in GameConfig.MIN_PLAYERS..GameConfig.MAX_PLAYERS)
             require(handLimit > 0)
-            val requiredCards = playerCount * handLimit + 1
+            val requiredCards = playerCount * handLimit
             return entries.firstOrNull { it.cardCount >= requiredCards }
                 ?: throw IllegalArgumentException("No supported deck can deal $handLimit cards to $playerCount players")
         }
