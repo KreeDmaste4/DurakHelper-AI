@@ -56,6 +56,17 @@ object GameStateValidator {
             errors += "Table has more attacks than the round attack limit"
         }
 
+        val eligibleThrowInPlayers = state.throwInOrder().toSet()
+        if (!eligibleThrowInPlayers.containsAll(state.passedThrowInPlayers)) {
+            errors += "Only non-defending players can pass a throw-in turn"
+        }
+        if (state.roundWasTaken && state.phase != RoundPhase.ROUND_FINISHED) {
+            errors += "A taken round must remain in the round-finished phase until resolved"
+        }
+        if (state.roundWasTaken && state.table.isNotEmpty()) {
+            errors += "A taken round cannot keep cards on the table"
+        }
+
         state.table.forEachIndexed { index, pair ->
             if (pair.attackerIndex !in state.players.indices) {
                 errors += "Table attack[$index] has an invalid attacker index"
@@ -102,6 +113,12 @@ object GameStateValidator {
                 if (state.currentPlayerIndex in state.passedThrowInPlayers) {
                     errors += "A player who passed cannot take another throw-in turn"
                 }
+                if (state.throwInCursorIndex !in eligibleThrowInPlayers) {
+                    errors += "Throw-in cursor must point to a non-defending player"
+                }
+                if (state.throwInCursorIndex in state.passedThrowInPlayers) {
+                    errors += "Throw-in cursor cannot point to a player who already passed"
+                }
             }
 
             RoundPhase.ROUND_FINISHED -> {
@@ -110,6 +127,9 @@ object GameStateValidator {
                 }
                 if (state.table.any { it.defenseCard == null }) {
                     errors += "A round cannot finish with uncovered attacks"
+                }
+                if (!state.roundWasTaken && state.table.isEmpty()) {
+                    errors += "A successfully defended round must retain its covered cards until resolved"
                 }
             }
 

@@ -266,3 +266,51 @@ class GameStateValidatorTest {
         assertTrue(errors.any { it.contains("Throw-in phase current player must match the throw-in cursor") })
     }
 }
+
+    @Test
+    fun validatorRejectsDefenderAmongPlayersWhoPassedThrowIn() {
+        val state = newGame()
+        val invalid = state.copy(passedThrowInPlayers = setOf(state.defenderIndex))
+
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("Only non-defending players can pass a throw-in turn") })
+    }
+
+    @Test
+    fun validatorRejectsThrowInCursorPointingToPlayerWhoAlreadyPassed() {
+        val initial = newGame()
+        val attack = initial.players[initial.attackerIndex].hand.firstOrNull { candidate ->
+            initial.players[initial.defenderIndex].hand.any {
+                CardRules.canBeat(it, candidate, requireNotNull(initial.trumpSuit))
+            }
+        } ?: error("Seed should provide a legal defense")
+        val defense = initial.players[initial.defenderIndex].hand.first {
+            CardRules.canBeat(it, attack, requireNotNull(initial.trumpSuit))
+        }
+        val throwIn = GameEngine.defend(GameEngine.attack(initial, attack), defense)
+        val invalid = throwIn.copy(passedThrowInPlayers = setOf(throwIn.attackerIndex))
+
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("Throw-in cursor cannot point to a player who already passed") })
+    }
+
+    @Test
+    fun validatorRequiresTakenRoundToHaveNoCardsOnTable() {
+        val state = newGame()
+        val invalid = state.copy(
+            phase = RoundPhase.ROUND_FINISHED,
+            roundWasTaken = true
+        )
+
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("A taken round cannot keep cards on the table") })
+    }
+
+    @Test
+    fun validatorRejectsTakenFlagOutsideRoundFinishedPhase() {
+        val state = newGame()
+        val invalid = state.copy(roundWasTaken = true)
+
+        val errors = GameStateValidator.validate(invalid)
+        assertTrue(errors.any { it.contains("A taken round must remain in the round-finished phase until resolved") })
+    }
