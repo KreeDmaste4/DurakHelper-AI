@@ -176,6 +176,25 @@ class GameAdvisorTest {
         assertEquals(4, pairedCost - singleCost)
     }
 
+
+    @Test
+    fun attackLookaheadPrefersExpensiveDefenderResponseWhenRiskIsEqual() {
+        val state = newGame()
+        val defender = state.defenderIndex
+        val attack = state.players[state.attackerIndex].hand.first()
+        val knownBeater = state.players[defender].hand.firstOrNull {
+            com.durakhelper.ai.rules.CardRules.canBeat(it, attack, requireNotNull(state.trumpSuit))
+        } ?: return
+        val recommendations = GameAdvisor.recommend(
+            state,
+            knownOpponentHands = mapOf(defender to listOf(knownBeater))
+        )
+        val recommendation = recommendations.first { it.move.card == attack }
+
+        assertTrue(recommendation.expectedResponseCost >=
+            knownBeater.rank.strength + if (knownBeater.suit == state.trumpSuit) 20 else 0)
+    }
+
     @Test
     fun rejectsKnownCardsAssignedToCurrentPlayer() {
         val state = newGame()

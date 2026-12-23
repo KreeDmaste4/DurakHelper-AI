@@ -13,7 +13,9 @@ data class MoveRecommendation(
     val estimatedRisk: Double,
     /** Heuristic cost of spending a card or taking the table. */
     val resourceCost: Int,
-    val explanation: String
+    val explanation: String,
+    /** Expected cost of the defender's cheapest response, conditional on being able to defend. */
+    val expectedResponseCost: Double = 0.0
 )
 
 object GameAdvisor {
@@ -64,6 +66,8 @@ object GameAdvisor {
         val defenderKnownCards = knownOpponentHands[state.defenderIndex].orEmpty()
         val defenderUnknownCount =
             state.players[state.defenderIndex].hand.size - defenderKnownCards.size
+        val unknownCards = DeckFactory.create(state.config.deckSize, shuffle = false)
+            .filterNot { it in knownCards }
         val attackEstimates = if (attackMoves.isEmpty()) {
             emptyMap()
         } else {
@@ -89,7 +93,15 @@ object GameAdvisor {
                             requireNotNull(move.card), ownHand, state.trumpSuit, state.drawPile.size
                         ),
                         explanation = "Вероятность, что соперник сможет побить карту: " +
-                            "${(estimate.chanceOpponentCanBeat * 100).toInt()}%"
+                            "${(estimate.chanceOpponentCanBeat * 100).toInt()}%",
+                        expectedResponseCost = expectedCheapestResponseCost(
+                            attack = requireNotNull(move.card),
+                            knownDefenderCards = defenderKnownCards,
+                            unknownCards = unknownCards,
+                            unknownSlots = defenderUnknownCount,
+                            trumpSuit = requireNotNull(state.trumpSuit),
+                            drawPileSize = state.drawPile.size
+                        )
                     )
                 }
 
@@ -130,9 +142,87 @@ object GameAdvisor {
         }.sortedWith(
             compareBy<MoveRecommendation> { if (it.move.type == MoveType.PASS) 1 else 0 }
                 .thenBy { it.estimatedRisk }
+                .thenByDescending { it.expectedResponseCost }
                 .thenBy { it.resourceCost }
                 .thenBy { it.move.card?.suit?.ordinal ?: -1 }
         )
+    }
+
+
+    /**
+     * Estimates the defender's cheapest possible answer without peeking at hidden hands.
+     * Unknown cards are sampled without replacement from the unseen-card pool.
+     */
+    private fun expectedCheapestResponseCost(
+        attack: Card,
+        knownDefenderCards: List<Card>,
+        unknownCards: List<Card>,
+        unknownSlots: Int,
+        trumpSuit: com.durakhelper.ai.model.Suit,
+        drawPileSize: Int
+    ): Double {
+        val knownMinimum = knownDefenderCards
+            .filter { CardRules.canBeat(it, attack, trumpSuit) }
+            .minOfOrNull { responseCardCost(it, trumpSuit, drawPileSize) }
+        val unknownBeaters = unknownCards
+            .filter { CardRules.canBeat(it, attack, trumpSuit) }
+        val responseCosts = (unknownBeaters.map {
+            responseCardCost(it, trumpSuit, drawPileSize)
+        } + listOfNotNull(knownMinimum)).distinct().sorted()
+        if (responseCosts.isEmpty() || unknownSlots == 0) {
+            return knownMinimum?.toDouble() ?: 0.0
+        }
+
+        val totalUnknown = unknownCards.size
+        if (totalUnknown == 0) return knownMinimum?.toDouble() ?: 0.0
+
+        fun probabilityOfNoCardWithCostAtMost(limit: Int): Double {
+            val favorable = unknownCards.count {
+                CardRules.canBeat(it, attack, trumpSuit) &&
+                    responseCardCost(it, trumpSuit, drawPileSize) <= limit
+            }
+            val nonFavorable = totalUnknown - favorable
+            if (unknownSlots > nonFavorable) return 0.0
+            var probability = 1.0
+            repeat(unknownSlots) { index ->
+                probability *= (nonFavorable - index).toDouble() /
+                    (totalUnknown - index).toDouble()
+            }
+            return probability
+        }
+
+        val outcomes = mutableMapOf<Int, Double>()
+        val relevantCosts = responseCosts.filter { knownMinimum == null || it < knownMinimum }
+        for (cost in relevantCosts) {
+            if (knownMinimum != null && cost > knownMinimum) continue
+            val lowerProbability = if (cost == Int.MIN_VALUE) 1.0
+                else probabilityOfNoCardWithCostAtMost(cost - 1)
+            val throughProbability = probabilityOfNoCardWithCostAtMost(cost)
+            val exactProbability = (lowerProbability - throughProbability).coerceAtLeast(0.0)
+            if (exactProbability > 0.0) outcomes[cost] = exactProbability
+        }
+
+        if (knownMinimum != null) {
+            val probabilityNoCheaperUnknown =
+                probabilityOfNoCardWithCostAtMost(knownMinimum - 1)
+            outcomes[knownMinimum] = probabilityNoCheaperUnknown
+        }
+
+        val responseProbability = outcomes.values.sum()
+        if (responseProbability <= 0.0) return 0.0
+        return outcomes.entries.sumOf { (cost, probability) ->
+            cost.toDouble() * probability
+        } / responseProbability
+    }
+
+    private fun responseCardCost(
+        card: Card,
+        trumpSuit: com.durakhelper.ai.model.Suit,
+        drawPileSize: Int
+    ): Int = card.rank.strength + if (card.suit == trumpSuit) {
+        if (drawPileSize > 0) 20 else 12
+    } else {
+        0
     }
 
     /**
