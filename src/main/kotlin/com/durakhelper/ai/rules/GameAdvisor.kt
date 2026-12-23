@@ -150,11 +150,32 @@ object GameAdvisor {
 
                 MoveType.TRANSFER -> {
                     val card = requireNotNull(move.card)
+                    val targetDefender = requireNotNull(move.targetPlayerIndex)
+                    val targetKnownCards = knownOpponentHands[targetDefender].orEmpty()
+                    val targetUnknownCount =
+                        state.players[targetDefender].hand.size - targetKnownCards.size
+                    val targetEstimate = MoveAdvisor.recommendAttacksMultiplayer(
+                        hand = listOf(card),
+                        deckSize = state.config.deckSize,
+                        knownCards = knownCards,
+                        knownOpponentCards = targetKnownCards,
+                        opponentHandCounts = listOf(targetUnknownCount),
+                        trumpSuit = requireNotNull(state.trumpSuit)
+                    ).single()
                     MoveRecommendation(
                         move = move,
-                        estimatedRisk = 0.0,
+                        estimatedRisk = targetEstimate.chanceOpponentCanBeat,
                         resourceCost = strategicCardCost(card, ownHand, state.trumpSuit, state.drawPile.size) + 5,
-                        explanation = "Перевести атаку на игрока ${(move.targetPlayerIndex ?: -1) + 1}"
+                        explanation = "После перевода вероятность отбить карту: " +
+                            "${(targetEstimate.chanceOpponentCanBeat * 100).toInt()}%",
+                        expectedResponseCost = expectedCheapestResponseCost(
+                            attack = card,
+                            knownDefenderCards = targetKnownCards,
+                            unknownCards = unknownCards,
+                            unknownSlots = targetUnknownCount,
+                            trumpSuit = requireNotNull(state.trumpSuit),
+                            drawPileSize = state.drawPile.size
+                        )
                     )
                 }
 

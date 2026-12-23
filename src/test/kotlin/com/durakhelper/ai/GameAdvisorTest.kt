@@ -293,4 +293,52 @@ class GameAdvisorTest {
             )
         }
     }
+    @Test
+    fun transferRecommendationEvaluatesTheNewDefendersHand() {
+        val scenario = (0..1000).firstNotNullOfOrNull { seed ->
+            val initial = newGame(seed, players = 3)
+            val attack = initial.players[initial.attackerIndex].hand.first()
+            val opened = GameEngine.attack(initial, attack)
+            val transferCard = opened.players[opened.defenderIndex].hand.firstOrNull {
+                it.rank == attack.rank
+            }
+            transferCard?.let { Triple(opened, attack, it) }
+        } ?: error("Could not find a legal transfer scenario")
+
+        val (opened, _, transferCard) = scenario
+        val target = opened.nextPlayer(opened.defenderIndex)
+        val knownTargetHand = opened.players[target].hand
+        val recommendations = GameAdvisor.recommend(
+            opened,
+            knownOpponentHands = mapOf(target to knownTargetHand)
+        )
+        val transfer = recommendations.first {
+            it.move.type == MoveType.TRANSFER && it.move.card == transferCard
+        }
+        val knownCards = buildSet {
+            addAll(opened.players[opened.currentPlayerIndex].hand)
+            addAll(opened.discardPile)
+            addAll(opened.table.flatMap { listOfNotNull(it.attackCard, it.defenseCard) })
+            addAll(knownTargetHand)
+        }
+        val expectedRisk = MoveAdvisor.recommendAttacksMultiplayer(
+            hand = listOf(transferCard),
+            deckSize = opened.config.deckSize,
+            knownCards = knownCards,
+            knownOpponentCards = knownTargetHand,
+            opponentHandCounts = listOf(0),
+            trumpSuit = requireNotNull(opened.trumpSuit)
+        ).single().chanceOpponentCanBeat
+
+        assertEquals(expectedRisk, transfer.estimatedRisk)
+        assertEquals(
+            expectedRisk,
+            if (knownTargetHand.any {
+                com.durakhelper.ai.rules.CardRules.canBeat(
+                    it, transferCard, requireNotNull(opened.trumpSuit)
+                )
+            }) 1.0 else 0.0
+        )
+    }
+
 }
