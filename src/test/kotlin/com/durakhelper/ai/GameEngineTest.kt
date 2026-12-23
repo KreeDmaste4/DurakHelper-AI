@@ -21,7 +21,7 @@ class GameEngineTest {
                 else -> player
             }
         }
-        return initial.copy(players = players, currentPlayerIndex = 0, table = emptyList(), phase = RoundPhase.ATTACK)
+        return initial.copy(players = players, trumpCard = Card(Rank.ACE, Suit.SPADES), currentPlayerIndex = 0, table = emptyList(), phase = RoundPhase.ATTACK)
     }
 
     @Test fun openingAttackMovesCardToTableAndPassesTurnToDefender() {
