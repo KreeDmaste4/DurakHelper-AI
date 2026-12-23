@@ -160,8 +160,23 @@ object GameEngine {
             )
         }
 
-        val nextAttacker = if (state.roundWasTaken) state.nextPlayer(state.defenderIndex) else state.defenderIndex
-        val nextDefender = state.nextPlayer(nextAttacker)
+        val nextAttackerStart = if (state.roundWasTaken) {
+            state.nextPlayer(state.defenderIndex)
+        } else {
+            state.defenderIndex
+        }
+        // Once the draw pile is empty, players with no cards have left the game.
+        // Do not assign them another attack or defense turn.
+        val nextAttacker = if (remainingDrawPile.isEmpty()) {
+            requireNotNull(state.nextActivePlayer(nextAttackerStart, players))
+        } else {
+            nextAttackerStart
+        }
+        val nextDefender = if (remainingDrawPile.isEmpty()) {
+            requireNotNull(state.nextActivePlayer(state.nextPlayer(nextAttacker), players))
+        } else {
+            state.nextPlayer(nextAttacker)
+        }
         return state.copy(
             players = players,
             drawPile = remainingDrawPile,

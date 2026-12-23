@@ -63,6 +63,18 @@ data class GameState(
     /** Index of the next seat, moving clockwise. */
     fun nextPlayer(index: Int): Int = (index + 1) % playerCount
 
+    /** Finds the next player with cards, starting at the supplied seat and moving clockwise. */
+    fun nextActivePlayer(startIndex: Int, currentPlayers: List<PlayerState> = players): Int? {
+        require(startIndex in currentPlayers.indices) { "Invalid starting player index" }
+        require(currentPlayers.size == playerCount) { "Player count cannot change during a game" }
+        var index = startIndex
+        repeat(playerCount) {
+            if (currentPlayers[index].hand.isNotEmpty()) return index
+            index = nextPlayer(index)
+        }
+        return null
+    }
+
     /** Players allowed to add attack cards, starting with the current attacker and continuing clockwise. */
     fun throwInOrder(): List<Int> = buildList {
         var index = attackerIndex

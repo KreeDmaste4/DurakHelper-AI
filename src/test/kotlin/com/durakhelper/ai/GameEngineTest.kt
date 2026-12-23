@@ -247,6 +247,57 @@ class GameEngineTest {
         assertEquals(0, after.defenderIndex)
     }
 
+    @Test fun successfulRoundSkipsPlayersWhoHaveNoCardsAfterDeckRunsOut() {
+        val before = state().copy(
+            players = state().players.mapIndexed { index, player ->
+                when (index) {
+                    0 -> player.copy(hand = listOf(Card(Rank.SIX, Suit.CLUBS)))
+                    1 -> player.copy(hand = emptyList())
+                    else -> player.copy(hand = listOf(Card(Rank.SEVEN, Suit.CLUBS)))
+                }
+            },
+            drawPile = emptyList(),
+            table = listOf(AttackPair(
+                Card(Rank.NINE, Suit.HEARTS),
+                Card(Rank.TEN, Suit.HEARTS),
+                0
+            )),
+            phase = RoundPhase.ROUND_FINISHED,
+            roundWasTaken = false
+        )
+
+        val after = GameEngine.finishRound(before)
+
+        assertEquals(RoundPhase.ATTACK, after.phase)
+        assertEquals(2, after.attackerIndex)
+        assertEquals(0, after.defenderIndex)
+        assertTrue(after.players[1].hand.isEmpty())
+    }
+
+    @Test fun takenRoundSkipsEmptyPlayersWhenSelectingNextAttacker() {
+        val before = state().copy(
+            players = state().players.mapIndexed { index, player ->
+                when (index) {
+                    0 -> player.copy(hand = listOf(Card(Rank.SIX, Suit.CLUBS)))
+                    1 -> player.copy(hand = listOf(Card(Rank.SEVEN, Suit.CLUBS)))
+                    else -> player.copy(hand = emptyList())
+                }
+            },
+            drawPile = emptyList(),
+            table = listOf(AttackPair(Card(Rank.NINE, Suit.HEARTS), null, 0)),
+            currentPlayerIndex = 1,
+            phase = RoundPhase.DEFENSE,
+            roundWasTaken = true
+        )
+
+        val after = GameEngine.finishRound(before)
+
+        assertEquals(RoundPhase.ATTACK, after.phase)
+        assertEquals(0, after.attackerIndex)
+        assertEquals(1, after.defenderIndex)
+        assertTrue(after.players[2].hand.isEmpty())
+    }
+
     @Test fun gameDoesNotFinishWhileDrawPileCanStillRefillHands() {
         val before = state().copy(
             players = state().players.mapIndexed { i, p -> if (i == 0) p.copy(hand = emptyList()) else p },
