@@ -42,6 +42,8 @@ class MultiplayerGameTest {
         assertEquals(2, order.first())
         assertEquals(4, order.last())
         assertEquals(6, order.size)
+        assertEquals(6, order.toSet().size)
+        assertEquals(listOf(2, 3, 5, 0, 1, 4), order)
     }
 
     @Test fun everyPlayerExceptDefenderCanThrowIn() {
