@@ -22,10 +22,10 @@ class MultiplayerGameTest {
             val state = GameFactory.create(config, (1..count).map { "p$it" })
             assertEquals(count, state.players.size)
             assertTrue(state.players.all { it.hand.size == 6 })
-            assertNotNull(state.trumpCard)
-            assertEquals(state.trumpCard.suit, state.trumpSuit)
+            val trumpCard = assertNotNull(state.trumpCard)
+            assertEquals(trumpCard.suit, state.trumpSuit)
             val allCards = state.players.flatMap { it.hand } + state.drawPile
-            assertTrue(state.trumpCard in allCards)
+            assertTrue(trumpCard in allCards)
             assertEquals(config.deckSize.cardCount, allCards.size)
         }
     }
