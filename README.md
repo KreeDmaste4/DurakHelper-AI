@@ -6,22 +6,27 @@ Kotlin-based Durak rules and strategy engine for tables with **2 to 6 players**.
 
 - 24-, 36-, and 52-card deck generation.
 - Automatic deck selection based on player count.
-- Exactly six starting cards per player, with one visible trump card reserved.
-- Rejects configurations where the selected deck cannot deal all hands.
+- Exactly six starting cards per player.
+- The physical trump card is dealt/drawn like any other card; its suit indicator remains visible after the card leaves the deck.
 - Multiplayer turn, throw-in, and refill-order foundations.
 - Automated unit tests through GitHub Actions.
 
 ## Automatic deck sizing
 
-The engine selects the smallest supported deck that can deal six cards to every player and reserve one face-up trump card:
+The engine selects the smallest supported deck that can deal six cards to every player. The trump indicator card is part of the normal deck and is not reserved as an extra card:
 
 | Players | Selected deck |
 |---:|---:|
-| 2–3 | 24 cards |
-| 4–5 | 36 cards |
-| 6 | 52 cards |
+| 2–4 | 24 cards |
+| 5–6 | 36 cards |
 
 An explicitly selected deck that is too small is rejected instead of silently giving players fewer than six cards.
+
+## Screen recognition notes
+
+- A green frame marks the player who is defending.
+- A red frame marks the player who is attacking or throwing in cards.
+- The trump suit symbol remains visible even when the physical trump card has been dealt.
 
 ## Planned milestones
 
