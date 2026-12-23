@@ -181,12 +181,22 @@ class GameEngineTest {
 
     @Test fun successfulRoundDiscardsTableAndRefillsInAttackerClockwiseDefenderOrder() {
         val cards = listOf(Card(Rank.SIX, Suit.CLUBS), Card(Rank.SEVEN, Suit.CLUBS), Card(Rank.EIGHT, Suit.CLUBS))
-        val before = state().copy(
-            players = state().players.map { it.copy(hand = emptyList()) },
-            drawPile = cards,
-            table = listOf(AttackPair(Card(Rank.NINE, Suit.HEARTS), Card(Rank.TEN, Suit.HEARTS), 0)),
-            phase = RoundPhase.ROUND_FINISHED
-        )
+        val before = state().let { initial ->
+            initial.copy(
+                players = initial.players.mapIndexed { index, player ->
+                    player.copy(hand = listOf(
+                        Card(Rank.SIX, Suit.values()[index]),
+                        Card(Rank.SEVEN, Suit.values()[index]),
+                        Card(Rank.EIGHT, Suit.values()[index]),
+                        Card(Rank.NINE, Suit.values()[index]),
+                        Card(Rank.TEN, Suit.values()[index])
+                    ))
+                },
+                drawPile = cards,
+                table = listOf(AttackPair(Card(Rank.NINE, Suit.HEARTS), Card(Rank.TEN, Suit.HEARTS), 0)),
+                phase = RoundPhase.ROUND_FINISHED
+            )
+        }
         val after = GameEngine.finishRound(before)
         assertEquals(cards[0], after.players[0].hand.single())
         assertEquals(cards[1], after.players[2].hand.single())
