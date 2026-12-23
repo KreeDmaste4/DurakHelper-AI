@@ -213,6 +213,28 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun recommendationsDoNotDependOnWhichCardsAreHiddenInOpponentHand() {
+        val state = newGame()
+        val defender = state.defenderIndex
+        val hiddenCard = state.players[defender].hand.first()
+        val replacement = state.drawPile.first()
+
+        val players = state.players.toMutableList()
+        players[defender] = players[defender].copy(
+            hand = players[defender].hand - hiddenCard + replacement
+        )
+        val swappedState = state.copy(
+            players = players,
+            drawPile = listOf(hiddenCard) + state.drawPile.drop(1)
+        )
+
+        assertEquals(
+            GameAdvisor.recommend(state),
+            GameAdvisor.recommend(swappedState)
+        )
+    }
+
+    @Test
     fun rejectsKnownCardsAssignedToCurrentPlayer() {
         val state = newGame()
         assertFailsWith<IllegalArgumentException> {
