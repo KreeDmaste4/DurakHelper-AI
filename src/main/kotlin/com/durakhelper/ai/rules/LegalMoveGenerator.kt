@@ -41,9 +41,9 @@ object LegalMoveGenerator {
             .map { LegalMove(MoveType.DEFEND, it) }
 
     /**
-     * The next defender must have enough cards for every attack already on
-     * the table plus the transferred card. Turn order/state mutation are
-     * handled by the game engine that applies this move.
+     * Transfer is only offered before any attack has been covered.
+     * A transfer card must match an attacking card's rank (not a defense card).
+     * The next defender must hold enough cards to cover the enlarged attack.
      */
     fun transfers(
         hand: Collection<Card>,
@@ -55,13 +55,11 @@ object LegalMoveGenerator {
         require(nextDefenderIndex >= 0) { "Next defender index cannot be negative" }
         require(nextDefenderHandSize >= 0) { "Next defender hand size cannot be negative" }
         if (mode == GameMode.PODKIDNOY || table.isEmpty()) return emptyList()
+        if (table.any { it.defenseCard != null }) return emptyList()
         if (table.size + 1 > nextDefenderHandSize) return emptyList()
 
-        val ranksOnTable = table.flatMap {
-            listOfNotNull(it.attackCard.rank, it.defenseCard?.rank)
-        }.toSet()
-
-        return hand.distinct().filter { it.rank in ranksOnTable }
+        val attackRanks = table.map { it.attackCard.rank }.toSet()
+        return hand.distinct().filter { it.rank in attackRanks }
             .map { LegalMove(MoveType.TRANSFER, it, nextDefenderIndex) }
     }
 }
