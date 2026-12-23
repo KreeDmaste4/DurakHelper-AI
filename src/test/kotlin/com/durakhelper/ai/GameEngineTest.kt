@@ -290,12 +290,14 @@ class GameEngineTest {
             roundWasTaken = true
         )
 
-        val after = GameEngine.finishRound(before)
+        val taken = GameEngine.take(before)
+        val after = GameEngine.finishRound(taken)
 
         assertEquals(RoundPhase.ATTACK, after.phase)
         assertEquals(0, after.attackerIndex)
         assertEquals(1, after.defenderIndex)
         assertTrue(after.players[2].hand.isEmpty())
+        assertTrue(Card(Rank.NINE, Suit.HEARTS) in after.players[1].hand)
     }
 
     @Test fun gameDoesNotFinishWhileDrawPileCanStillRefillHands() {
