@@ -178,21 +178,38 @@ class GameAdvisorTest {
 
 
     @Test
-    fun attackLookaheadPrefersExpensiveDefenderResponseWhenRiskIsEqual() {
-        val state = newGame()
-        val defender = state.defenderIndex
-        val attack = state.players[state.attackerIndex].hand.first()
-        val knownBeater = state.players[defender].hand.firstOrNull {
-            com.durakhelper.ai.rules.CardRules.canBeat(it, attack, requireNotNull(state.trumpSuit))
-        } ?: return
+    fun attackLookaheadUsesCheapestKnownDefenderResponse() {
+        val scenario = (0..500).firstNotNullOfOrNull { seed ->
+            val state = newGame(seed)
+            val defenderHand = state.players[state.defenderIndex].hand
+            state.players[state.attackerIndex].hand.firstNotNullOfOrNull { attack ->
+                val beaters = defenderHand.filter {
+                    com.durakhelper.ai.rules.CardRules.canBeat(
+                        it, attack, requireNotNull(state.trumpSuit)
+                    )
+                }
+                if (beaters.isEmpty()) null else Triple(state, attack, beaters)
+            }
+        } ?: error("Could not find an attack with a known defense")
+
+        val (state, attack, knownDefendersHand) = scenario
+        val expectedCheapestCost = knownDefendersHand
+            .filter {
+                com.durakhelper.ai.rules.CardRules.canBeat(
+                    it, attack, requireNotNull(state.trumpSuit)
+                )
+            }
+            .minOf { card ->
+                card.rank.strength + if (card.suit == state.trumpSuit) 20 else 0
+            }.toDouble()
+
         val recommendations = GameAdvisor.recommend(
             state,
-            knownOpponentHands = mapOf(defender to listOf(knownBeater))
+            knownOpponentHands = mapOf(state.defenderIndex to knownDefendersHand)
         )
         val recommendation = recommendations.first { it.move.card == attack }
 
-        assertTrue(recommendation.expectedResponseCost >=
-            knownBeater.rank.strength + if (knownBeater.suit == state.trumpSuit) 20 else 0)
+        assertEquals(expectedCheapestCost, recommendation.expectedResponseCost)
     }
 
     @Test
