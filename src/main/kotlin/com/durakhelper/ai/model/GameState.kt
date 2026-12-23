@@ -63,8 +63,8 @@ data class GameState(
     /** Refill order: attacker first, then clockwise seats, defender last. */
     fun refillOrder(): List<Int> = buildList {
         var index = attackerIndex
-        repeat(playerCount - 1) {
-            add(index)
+        repeat(playerCount) {
+            if (index != defenderIndex) add(index)
             index = nextPlayer(index)
         }
         add(defenderIndex)
