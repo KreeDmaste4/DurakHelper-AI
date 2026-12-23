@@ -90,4 +90,31 @@ class MoveAdvisorTest {
             )
         }
     }
+
+    @Test
+    fun multiplayerProbabilityUsesSamplingWithoutReplacement() {
+        val attack = Card(Rank.NINE, Suit.HEARTS)
+        val unknownCards = setOf(
+            Card(Rank.TEN, Suit.HEARTS),
+            Card(Rank.NINE, Suit.SPADES),
+            Card(Rank.NINE, Suit.CLUBS),
+            Card(Rank.NINE, Suit.DIAMONDS)
+        )
+        val deck = DeckFactory.create(DeckSize.CARDS_24, shuffle = false).toSet()
+        val knownCards = deck - unknownCards
+
+        val recommendation = MoveAdvisor.recommendAttacksMultiplayer(
+            hand = listOf(attack),
+            deckSize = DeckSize.CARDS_24,
+            knownCards = knownCards,
+            knownOpponentCards = emptyList(),
+            opponentHandCounts = listOf(2),
+            trumpSuit = Suit.SPADES
+        ).single()
+
+        // Two of four unseen cards beat the attack. Drawing two without replacement
+        // fails only when both non-beaters are selected: 1 - 1/6 = 5/6.
+        assertEquals(5.0 / 6.0, recommendation.chanceOpponentCanBeat, 1e-12)
+    }
+
 }
