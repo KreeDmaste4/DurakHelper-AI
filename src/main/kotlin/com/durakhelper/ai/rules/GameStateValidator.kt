@@ -57,8 +57,6 @@ object GameStateValidator {
         state.table.forEachIndexed { index, pair ->
             if (pair.attackerIndex !in state.players.indices) {
                 errors += "Table attack[$index] has an invalid attacker index"
-            } else if (pair.attackerIndex == state.defenderIndex) {
-                errors += "Table attack[$index] cannot be owned by the defender"
             }
             pair.defenseCard?.let { defenseCard ->
                 val trumpSuit = state.trumpSuit
