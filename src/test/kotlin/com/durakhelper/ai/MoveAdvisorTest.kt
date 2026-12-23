@@ -117,4 +117,23 @@ class MoveAdvisorTest {
         assertEquals(5.0 / 6.0, recommendation.chanceOpponentCanBeat, 1e-12)
     }
 
+
+    @Test
+    fun multiplayerAdvisorRejectsOwnCardListedAsOpponentCard() {
+        val attack = Card(Rank.NINE, Suit.HEARTS)
+        val ownCard = Card(Rank.TEN, Suit.HEARTS)
+        val deck = DeckFactory.create(DeckSize.CARDS_24, shuffle = false).toSet()
+
+        assertFailsWith<IllegalArgumentException> {
+            MoveAdvisor.recommendAttacksMultiplayer(
+                hand = listOf(attack, ownCard),
+                deckSize = DeckSize.CARDS_24,
+                knownCards = deck,
+                knownOpponentCards = listOf(ownCard),
+                opponentHandCounts = listOf(1),
+                trumpSuit = Suit.SPADES
+            )
+        }
+    }
+
 }

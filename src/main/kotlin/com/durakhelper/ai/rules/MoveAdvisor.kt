@@ -57,6 +57,9 @@ object MoveAdvisor {
         require(knownCards.containsAll(knownOpponentCards)) {
             "Known opponent cards must be included in known cards"
         }
+        require(knownOpponentCards.none { it in hand }) {
+            "A known opponent card cannot also be in our hand"
+        }
         require(knownOpponentCards.size == knownOpponentCards.toSet().size) {
             "Known opponent cards must not contain duplicates"
         }
