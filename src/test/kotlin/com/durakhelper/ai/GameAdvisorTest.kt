@@ -284,6 +284,33 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun rejectsOurOwnCardListedAsKnownOpponentCard() {
+        val state = newGame()
+        val ownCard = state.players[state.currentPlayerIndex].hand.first()
+
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                state,
+                knownOpponentHands = mapOf(state.defenderIndex to listOf(ownCard))
+            )
+        }
+    }
+
+    @Test
+    fun rejectsVisibleTableCardListedAsKnownOpponentCard() {
+        val initial = newGame()
+        val attack = initial.players[initial.attackerIndex].hand.first()
+        val state = GameEngine.attack(initial, attack)
+
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                state,
+                knownOpponentHands = mapOf(state.attackerIndex to listOf(attack))
+            )
+        }
+    }
+
+    @Test
     fun rejectsKnownCardsAssignedToCurrentPlayer() {
         val state = newGame()
         assertFailsWith<IllegalArgumentException> {

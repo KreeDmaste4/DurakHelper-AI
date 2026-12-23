@@ -45,6 +45,15 @@ object GameAdvisor {
         val visibleTableCards = state.table.flatMap {
             listOfNotNull(it.attackCard, it.defenseCard)
         }
+        val deckCards = DeckFactory.create(state.config.deckSize, shuffle = false).toSet()
+        require(knownOpponentCards.all { it in deckCards }) {
+            "Known opponent cards must belong to the selected deck"
+        }
+        require(knownOpponentCards.none {
+            it in ownHand || it in state.discardPile || it in visibleTableCards
+        }) {
+            "A known opponent card cannot also be in our hand, discard pile, or on the table"
+        }
         // The face-down draw pile is unknown information, so it must remain in the probability pool.
         val knownCards = buildSet {
             addAll(ownHand)
