@@ -24,6 +24,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.durakhelper.ai.model.Card
+import com.durakhelper.ai.model.Rank
+import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.model.RoundPhase
 import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.MoveRecommendation
@@ -120,8 +123,18 @@ class OverlayService : Service() {
         }
         header.addView(title, LinearLayout.LayoutParams(0, dp(40), 1f))
         header.addView(Button(this).apply {
-            text = "×"
+            text = "—"
+            contentDescription = "Свернуть панель"
             setOnClickListener { collapse() }
+        }, LinearLayout.LayoutParams(dp(44), dp(40)))
+        header.addView(Button(this).apply {
+            text = "×"
+            contentDescription = "Полностью закрыть панель"
+            setOnClickListener {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putBoolean(KEY_ANALYSIS_ENABLED, false).apply()
+                stopSelf()
+            }
         }, LinearLayout.LayoutParams(dp(44), dp(40)))
         panel.addView(header)
 
@@ -230,10 +243,28 @@ class OverlayService : Service() {
                 pair.attackCard.toString() + " → " + (pair.defenseCard?.toString() ?: "?")
             }.ifEmpty { "пусто" }
         ).append('\n')
-        text.append("Известно у соперника: ")
-            .append(knownOpponent.joinToString("  ").ifEmpty { "пока нет" })
+        val opponentHandSize = game.players[opponent].hand.size
+        val unknownOpponentCount = (opponentHandSize - knownOpponent.size).coerceAtLeast(0)
+        text.append("ИЗВЕСТНЫЕ КАРТЫ СОПЕРНИКА: ")
+            .append(knownOpponent.joinToString("  ").ifEmpty { "нет подтверждённых" })
             .append(" (").append(knownOpponent.size).append("/")
-            .append(game.players[opponent].hand.size).append(")\n\n")
+            .append(opponentHandSize).append(")\\n")
+        text.append("Неизвестных карт у соперника: ").append(unknownOpponentCount).append('\\n')
+        val visibleCards = buildSet {
+            addAll(hand)
+            addAll(game.discardPile)
+            game.table.forEach { pair ->
+                add(pair.attackCard)
+                pair.defenseCard?.let(::add)
+            }
+            addAll(knownOpponent)
+        }
+        val candidateCards = Suit.entries.flatMap { suit ->
+            Rank.forDeckSize(game.config.deckSize).map { rank -> Card(rank, suit) }
+        }.filterNot { it in visibleCards }
+        text.append("ВОЗМОЖНЫЕ НЕИЗВЕСТНЫЕ КАРТЫ\\n")
+            .append(candidateCards.joinToString("  ").ifEmpty { "нет" })
+            .append("\\nЭто общий пул неизвестных карт (включая колоду), не точная рука соперника.\\n\\n")
 
         if (game.phase == RoundPhase.GAME_FINISHED) {
             text.append("Игра завершена.")
@@ -241,7 +272,9 @@ class OverlayService : Service() {
             text.append("Нет доступных ходов. Проверь состояние партии в приложении.")
         } else {
             val best = recommendations.first()
-            text.append("ЛУЧШИЙ ХОД\n").append(moveLabel(best)).append('\n')
+            text.append("РАСЧЁТ ЛУЧШЕГО ХОДА\\n")
+                .append("По сохранённому состоянию приложения, не по распознаванию экрана.\\n")
+                .append(moveLabel(best)).append('\\n')
                 .append(best.explanation).append('\n').append(best.decisionNote).append('\n')
                 .append("Риск ответа: ").append((best.estimatedRisk * 100).toInt())
                 .append("% (").append(best.riskBand.label).append(")\n")
@@ -257,7 +290,11 @@ class OverlayService : Service() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val analysisEnabled = prefs.getBoolean(KEY_ANALYSIS_ENABLED, false)
         val analysisStatus = prefs.getString(KEY_ANALYSIS_STATUS, "Ожидает запуска") ?: "Ожидает запуска"
-        text.insert(0, if (analysisEnabled) "АНАЛИЗ: $analysisStatus\n\n" else "АНАЛИЗ НА ПАУЗЕ • захват может продолжаться\n\n")
+        text.insert(0, if (analysisEnabled) {
+            "ЗАХВАТ/АНАЛИЗ: $analysisStatus\\nВНИМАНИЕ: карты со скриншота пока не передаются в игровой движок.\\n\\n"
+        } else {
+            "АНАЛИЗ НА ПАУЗЕ • захват может продолжаться\\n\\n"
+        })
         body.text = text.toString()
     }
 
