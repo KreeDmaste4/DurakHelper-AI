@@ -248,8 +248,8 @@ class OverlayService : Service() {
         text.append("ИЗВЕСТНЫЕ КАРТЫ СОПЕРНИКА: ")
             .append(knownOpponent.joinToString("  ").ifEmpty { "нет подтверждённых" })
             .append(" (").append(knownOpponent.size).append("/")
-            .append(opponentHandSize).append(")\\n")
-        text.append("Неизвестных карт у соперника: ").append(unknownOpponentCount).append('\\n')
+            .append(opponentHandSize).append(")\n")
+        text.append("Неизвестных карт у соперника: ").append(unknownOpponentCount).append('\n')
         val visibleCards = buildSet {
             addAll(hand)
             addAll(game.discardPile)
@@ -262,9 +262,9 @@ class OverlayService : Service() {
         val candidateCards = Suit.entries.flatMap { suit ->
             Rank.forDeckSize(game.config.deckSize).map { rank -> Card(rank, suit) }
         }.filterNot { it in visibleCards }
-        text.append("ВОЗМОЖНЫЕ НЕИЗВЕСТНЫЕ КАРТЫ\\n")
+        text.append("ВОЗМОЖНЫЕ НЕИЗВЕСТНЫЕ КАРТЫ\n")
             .append(candidateCards.joinToString("  ").ifEmpty { "нет" })
-            .append("\\nЭто общий пул неизвестных карт (включая колоду), не точная рука соперника.\\n\\n")
+            .append("\nЭто общий пул неизвестных карт (включая колоду), не точная рука соперника.\n\n")
 
         if (game.phase == RoundPhase.GAME_FINISHED) {
             text.append("Игра завершена.")
@@ -272,9 +272,9 @@ class OverlayService : Service() {
             text.append("Нет доступных ходов. Проверь состояние партии в приложении.")
         } else {
             val best = recommendations.first()
-            text.append("РАСЧЁТ ЛУЧШЕГО ХОДА\\n")
-                .append("По сохранённому состоянию приложения, не по распознаванию экрана.\\n")
-                .append(moveLabel(best)).append('\\n')
+            text.append("РАСЧЁТ ЛУЧШЕГО ХОДА\n")
+                .append("По сохранённому состоянию приложения, не по распознаванию экрана.\n")
+                .append(moveLabel(best)).append('\n')
                 .append(best.explanation).append('\n').append(best.decisionNote).append('\n')
                 .append("Риск ответа: ").append((best.estimatedRisk * 100).toInt())
                 .append("% (").append(best.riskBand.label).append(")\n")
@@ -291,9 +291,9 @@ class OverlayService : Service() {
         val analysisEnabled = prefs.getBoolean(KEY_ANALYSIS_ENABLED, false)
         val analysisStatus = prefs.getString(KEY_ANALYSIS_STATUS, "Ожидает запуска") ?: "Ожидает запуска"
         text.insert(0, if (analysisEnabled) {
-            "ЗАХВАТ/АНАЛИЗ: $analysisStatus\\nВНИМАНИЕ: карты со скриншота пока не передаются в игровой движок.\\n\\n"
+            "ЗАХВАТ/АНАЛИЗ: $analysisStatus\nВНИМАНИЕ: карты со скриншота пока не передаются в игровой движок.\n\n"
         } else {
-            "АНАЛИЗ НА ПАУЗЕ • захват может продолжаться\\n\\n"
+            "АНАЛИЗ НА ПАУЗЕ • захват может продолжаться\n\n"
         })
         body.text = text.toString()
     }
