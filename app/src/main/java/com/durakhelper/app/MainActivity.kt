@@ -719,12 +719,21 @@ private fun KnownOpponentCardsSection(
         }
         val trackedOpponentCards = knownOpponentHands[targetIndex].orEmpty()
         val trackedAnalysis = HandAnalysis.analyze(trackedOpponentCards, game.trumpSuit)
+        val knowledge = OpponentKnowledgeAnalysis.analyze(
+            handSize = targetHand.size,
+            knownCards = trackedOpponentCards,
+            trumpSuit = game.trumpSuit
+        )
         Text(
             "Известно у Игрока ${targetIndex + 1}: ${trackedOpponentCards.joinToString("  ").ifEmpty { "пока нет" }}",
             color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold
         )
         Text(
-            "Среди отмеченных: ${trackedAnalysis.cardCount} карт • козыри: ${trackedAnalysis.trumpCount} • старшие: ${trackedAnalysis.highCardCount} • пары: ${trackedAnalysis.pairedRanks.joinToString { it.label }.ifEmpty { "нет" }}",
+            "Известно: ${knowledge.knownCount} из ${knowledge.handSize} • неизвестно: ${knowledge.unknownCount} • покрытие: ${knowledge.coveragePercent}%",
+            color = Color(0xFF9AA7B7), fontSize = 11.sp
+        )
+        Text(
+            "Среди отмеченных: козыри: ${trackedAnalysis.trumpCount} • старшие: ${trackedAnalysis.highCardCount} • пары: ${trackedAnalysis.pairedRanks.joinToString { it.label }.ifEmpty { "нет" }}",
             color = Color(0xFF9AA7B7), fontSize = 11.sp
         )
         Text(
