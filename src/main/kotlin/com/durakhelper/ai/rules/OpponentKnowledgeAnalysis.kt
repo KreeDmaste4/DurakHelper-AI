@@ -31,6 +31,26 @@ object OpponentKnowledgeAnalysis {
         }
     }.toMap()
 
+    /**
+     * Summarizes explicitly observed cards across all opponents.
+     * Map keys are zero-based opponent positions (the first opponent is 0).
+     */
+    fun analyzeAll(
+        opponentHandSizes: List<Int>,
+        knownHands: Map<Int, List<Card>>,
+        trumpSuit: Suit?
+    ): OpponentKnowledgeSummary {
+        require(opponentHandSizes.all { it >= 0 }) { "Opponent hand sizes cannot be negative" }
+        require(knownHands.keys.all { it in opponentHandSizes.indices }) {
+            "Known hands must reference valid opponent positions"
+        }
+        val knownCards = knownHands.values.flatten()
+        require(knownCards.size == knownCards.toSet().size) {
+            "A known card cannot belong to more than one opponent"
+        }
+        return analyze(opponentHandSizes.sum(), knownCards, trumpSuit)
+    }
+
     fun analyze(handSize: Int, knownCards: List<Card>, trumpSuit: Suit?): OpponentKnowledgeSummary {
         require(handSize >= 0) { "Hand size cannot be negative" }
         require(knownCards.size == knownCards.toSet().size) { "Known cards cannot contain duplicates" }

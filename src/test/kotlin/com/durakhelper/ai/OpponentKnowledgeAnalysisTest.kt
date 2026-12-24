@@ -102,4 +102,33 @@ class OpponentKnowledgeAnalysisTest {
         assertTrue(result.isEmpty())
     }
 
+    @Test
+    fun summarizesKnowledgeAcrossAllOpponents() {
+        val first = Card(Rank.ACE, Suit.HEARTS)
+        val second = Card(Rank.SEVEN, Suit.CLUBS)
+        val result = OpponentKnowledgeAnalysis.analyzeAll(
+            opponentHandSizes = listOf(6, 4),
+            knownHands = mapOf(0 to listOf(first), 1 to listOf(second)),
+            trumpSuit = Suit.HEARTS
+        )
+
+        assertEquals(10, result.handSize)
+        assertEquals(2, result.knownCount)
+        assertEquals(8, result.unknownCount)
+        assertEquals(20, result.coveragePercent)
+        assertEquals(1, result.knownTrumpCount)
+    }
+
+    @Test
+    fun rejectsDuplicateCardsAcrossDifferentOpponents() {
+        val card = Card(Rank.ACE, Suit.SPADES)
+        assertFailsWith<IllegalArgumentException> {
+            OpponentKnowledgeAnalysis.analyzeAll(
+                opponentHandSizes = listOf(2, 2),
+                knownHands = mapOf(0 to listOf(card), 1 to listOf(card)),
+                trumpSuit = Suit.SPADES
+            )
+        }
+    }
+
 }

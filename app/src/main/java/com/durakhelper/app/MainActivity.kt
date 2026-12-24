@@ -735,6 +735,11 @@ private fun KnownOpponentCardsSection(
         }
         val trackedOpponentCards = knownOpponentHands[targetIndex].orEmpty()
         val trackedAnalysis = HandAnalysis.analyze(trackedOpponentCards, game.trumpSuit)
+        val allOpponentKnowledge = OpponentKnowledgeAnalysis.analyzeAll(
+            opponentHandSizes = game.players.drop(1).map { it.hand.size },
+            knownHands = knownOpponentHands.mapKeys { it.key - 1 },
+            trumpSuit = game.trumpSuit
+        )
         val knowledge = OpponentKnowledgeAnalysis.analyze(
             handSize = targetHand.size,
             knownCards = trackedOpponentCards,
@@ -747,6 +752,10 @@ private fun KnownOpponentCardsSection(
         Text(
             "Известно: ${knowledge.knownCount} из ${knowledge.handSize} • неизвестно: ${knowledge.unknownCount} • покрытие: ${knowledge.coveragePercent}%",
             color = Color(0xFF9AA7B7), fontSize = 11.sp
+        )
+        Text(
+            "Все соперники: известно ${allOpponentKnowledge.knownCount} из ${allOpponentKnowledge.handSize} • покрытие: ${allOpponentKnowledge.coveragePercent}%",
+            color = Color(0xFF71D6A0), fontSize = 11.sp
         )
         Text(
             "Среди отмеченных: козыри: ${trackedAnalysis.trumpCount} • старшие: ${trackedAnalysis.highCardCount} • пары: ${trackedAnalysis.pairedRanks.joinToString { it.label }.ifEmpty { "нет" }}",
