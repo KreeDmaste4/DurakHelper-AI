@@ -206,6 +206,31 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun decisionNotesExplainRiskAndResourceTradeoffs() {
+        fun recommendation(
+            type: MoveType,
+            risk: Double = 0.0,
+            cost: Int = 0,
+            followUp: Double = 0.0
+        ) = MoveRecommendation(
+            move = LegalMove(type, card = null),
+            estimatedRisk = risk,
+            resourceCost = cost,
+            explanation = "test",
+            followUpPotential = followUp
+        )
+
+        assertTrue(recommendation(MoveType.ATTACK, risk = 0.8).decisionNote.contains("Высокий риск"))
+        assertTrue(
+            recommendation(MoveType.ATTACK, risk = 0.1, followUp = 0.8)
+                .decisionNote.contains("Хороший темп")
+        )
+        assertTrue(recommendation(MoveType.DEFEND, cost = 50).decisionNote.contains("Дорогая защита"))
+        assertTrue(recommendation(MoveType.TAKE).decisionNote.contains("Забираешь все карты"))
+        assertTrue(recommendation(MoveType.PASS).decisionNote.contains("Пас сохраняет карты"))
+    }
+
+    @Test
     fun riskBandUsesClearBoundariesForEstimatedResponseRisk() {
         fun recommendation(risk: Double) = MoveRecommendation(
             move = LegalMove(MoveType.ATTACK, card = null),
