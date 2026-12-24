@@ -1,6 +1,7 @@
 package com.durakhelper.ai
 
 import com.durakhelper.ai.model.*
+import com.durakhelper.ai.rules.CardRules
 import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.MoveType
@@ -108,7 +109,8 @@ class GameAdvisorTest {
             }
         } ?: error("Could not find a hand with distinct coverage for two attacks")
 
-        val ((opened, neededCard, alternative), secondAttack) = scenario
+        val (defenseScenario, secondAttack) = scenario
+        val (opened, neededCard, alternative) = defenseScenario
         val state = opened.copy(
             table = opened.table + AttackPair(
                 attackCard = secondAttack,
