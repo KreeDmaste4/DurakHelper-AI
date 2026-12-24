@@ -5,6 +5,15 @@ import com.durakhelper.ai.model.DeckFactory
 import com.durakhelper.ai.model.GameState
 import com.durakhelper.ai.model.RoundPhase
 
+data class GameCardZoneSummary(
+    val playerHandCounts: List<Int>,
+    val drawPileCount: Int,
+    val discardPileCount: Int,
+    val tableCardCount: Int,
+    /** Stable zone key: player:<index>, draw, discard, table, or missing. */
+    val trumpZone: String
+)
+
 data class CardTrackingReport(
     val expectedCount: Int,
     val trackedCount: Int,
