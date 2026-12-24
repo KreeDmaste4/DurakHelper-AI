@@ -32,6 +32,16 @@ object OpponentKnowledgeAnalysis {
     }.toMap()
 
     /**
+     * Returns only observations about players other than the player whose turn it is.
+     * The current player's hand is already fully known from the game state and must
+     * not be passed to the advisor as opponent information.
+     */
+    fun forAdvisor(
+        currentPlayerIndex: Int,
+        knownHands: Map<Int, List<Card>>
+    ): Map<Int, List<Card>> = knownHands.filterKeys { it != currentPlayerIndex }
+
+    /**
      * Summarizes explicitly observed cards across all opponents.
      * Map keys are zero-based opponent positions (the first opponent is 0).
      */

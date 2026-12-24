@@ -842,9 +842,10 @@ private fun TurnControls(
 ) {
     // The current player's cards are already fully known as their own hand,
     // so only pass observations about the other players to the advisor.
-    val advisorKnownOpponentHands = knownOpponentHands.filterKeys {
-        it != game.currentPlayerIndex
-    }
+    val advisorKnownOpponentHands = OpponentKnowledgeAnalysis.forAdvisor(
+        game.currentPlayerIndex,
+        knownOpponentHands
+    )
     SectionCard("Управление ходом") {
         Text("Сейчас ходит: ${game.players[game.currentPlayerIndex].id}", color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold)
         if (game.table.isEmpty()) {

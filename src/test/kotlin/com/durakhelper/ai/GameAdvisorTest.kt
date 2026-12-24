@@ -7,6 +7,7 @@ import com.durakhelper.ai.rules.GameStateValidator
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.MoveType
 import com.durakhelper.ai.rules.MoveAdvisor
+import com.durakhelper.ai.rules.OpponentKnowledgeAnalysis
 import com.durakhelper.ai.rules.LegalMove
 import com.durakhelper.ai.rules.MoveRecommendation
 import com.durakhelper.ai.rules.RiskBand
@@ -750,6 +751,37 @@ class GameAdvisorTest {
         assertEquals(state.config.deckSize.cardCount, report.trackedCount)
         assertTrue(state.trumpCard != null)
         assertTrue(report.isValid)
+    }
+
+    @Test
+    fun advisorKnowledgeExcludesCurrentPlayersHandAndPreservesOtherPlayers() {
+        val state = newGame(players = 3)
+        val currentPlayer = state.currentPlayerIndex
+        val opponentIndices = state.players.indices.filter { it != currentPlayer }
+        val knownHands = mapOf(
+            currentPlayer to state.players[currentPlayer].hand.take(2),
+            opponentIndices[0] to state.players[opponentIndices[0]].hand.take(1),
+            opponentIndices[1] to state.players[opponentIndices[1]].hand.take(2)
+        )
+
+        val filtered = OpponentKnowledgeAnalysis.forAdvisor(currentPlayer, knownHands)
+
+        assertTrue(currentPlayer !in filtered)
+        assertEquals(knownHands.filterKeys { it != currentPlayer }, filtered)
+    }
+
+    @Test
+    fun advisorKnowledgeIsUnchangedWhenCurrentPlayerHasNoRecordedCards() {
+        val state = newGame(players = 4)
+        val currentPlayer = state.currentPlayerIndex
+        val opponentHands = state.players.indices
+            .filter { it != currentPlayer }
+            .associateWith { index -> state.players[index].hand.take(1) }
+
+        assertEquals(
+            opponentHands,
+            OpponentKnowledgeAnalysis.forAdvisor(currentPlayer, opponentHands)
+        )
     }
 
 }
