@@ -62,6 +62,7 @@ import com.durakhelper.ai.model.Rank
 import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.vision.OcrCardParser
 import com.durakhelper.ai.rules.GameEngine
+import com.durakhelper.ai.rules.GameHandEditor
 import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.GameStateValidator
 import com.durakhelper.ai.rules.GameStateHistory
@@ -905,13 +906,16 @@ private fun HandEditorSection(game: GameState, onGameChange: (GameState) -> Unit
     }
     var suit by remember { mutableStateOf(Suit.SPADES) }
     val candidate = Card(rank, suit)
-    val alreadyTracked = game.players.any { candidate in it.hand } ||
-        candidate in game.drawPile || candidate in game.discardPile ||
-        game.table.any { it.attackCard == candidate || it.defenseCard == candidate }
+    val inDrawPile = candidate in game.drawPile
+    val inDiscardPile = candidate in game.discardPile
+    val inOwnHand = candidate in game.players[0].hand
+    val inAnotherHand = game.players.drop(1).any { candidate in it.hand }
+    val onTable = game.table.any { it.attackCard == candidate || it.defenseCard == candidate }
+    val canMoveToHand = !inOwnHand && !inAnotherHand && !onTable && (inDrawPile || inDiscardPile)
 
     SectionCard("Изменить свою руку") {
         Text(
-            "Добавляй карту, если взял её из колоды или со стола. Убирай карту, когда она больше не в руке. Не добавляй карты, уже отмеченные в другой зоне.",
+            "Перемещай карты из колоды или отбоя в свою руку. При удалении из руки карта отправляется в отбой, поэтому не теряется из учёта.",
             color = Color(0xFF9AA7B7), fontSize = 12.sp
         )
         Text("Достоинство", color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -931,16 +935,29 @@ private fun HandEditorSection(game: GameState, onGameChange: (GameState) -> Unit
             }
         }
         Button(
-            onClick = {
-                val players = game.players.toMutableList()
-                players[0] = players[0].copy(hand = players[0].hand + candidate)
-                onGameChange(game.copy(players = players))
-            },
+            onClick = { onGameChange(GameHandEditor.moveToHand(game, 0, candidate)) },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !alreadyTracked
-        ) { Text("Добавить $candidate в руку") }
-        if (alreadyTracked) {
-            Text("Эта карта уже учтена в игре.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+            enabled = canMoveToHand
+        ) { Text("Взять $candidate в руку") }
+        if (!canMoveToHand) {
+            Text(
+                when {
+                    inOwnHand -> "Эта карта уже в вашей руке."
+                    inAnotherHand -> "Эта карта находится у другого игрока."
+                    onTable -> "Карта находится на столе. Сначала завершите текущий ход."
+                    else -> "Карта не найдена в колоде или отбойной стопке."
+                },
+                color = Color(0xFFFFB86B), fontSize = 12.sp
+            )
+        }
+        Text("Ваша рука", color = Color.White, fontWeight = FontWeight.SemiBold)
+        game.players[0].hand.forEach { card ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(card.toString(), color = Color(0xFFFFD166), fontSize = 16.sp)
+                OutlinedButton(
+                    onClick = { onGameChange(GameHandEditor.moveToDiscard(game, 0, card)) }
+                ) { Text("В отбой") }
+            }
         }
     }
 }
