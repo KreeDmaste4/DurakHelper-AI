@@ -1,4 +1,4 @@
-name: Kotlin engine tests
+name: Kotlin engine and Android build
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [ main ]
 
 jobs:
-  test:
+  test-and-android-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -17,16 +17,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Run unit tests
-        shell: bash
-        run: |
-          if gradle test; then
-            echo "All tests passed."
-          else
-            result=$?
-            echo "===== Gradle test XML reports ====="
-            find build/test-results/test -maxdepth 1 -name '*.xml' -type f -print -exec cat {} \;
-            exit "$result"
-          fi
+        with:
+          gradle-version: '8.10.2'
+      - name: Run engine tests and assemble debug APK
+        run: gradle test :app:assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: durak-helper-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
