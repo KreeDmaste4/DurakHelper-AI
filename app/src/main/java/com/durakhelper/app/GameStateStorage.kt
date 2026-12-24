@@ -2,6 +2,9 @@ package com.durakhelper.app
 
 import android.content.Context
 import com.durakhelper.ai.model.GameState
+import com.durakhelper.ai.model.Card
+import com.google.gson.reflect.TypeToken
+import java.lang.reflect.Type
 import com.google.gson.Gson
 
 /**
@@ -11,6 +14,7 @@ import com.google.gson.Gson
 internal object GameStateStorage {
     private const val PREFERENCES_NAME = "durak_helper_game"
     private const val GAME_KEY = "saved_game"
+    private const val KNOWN_HANDS_KEY = "known_opponent_hands"
 
     private val gson = Gson()
 
@@ -32,6 +36,26 @@ internal object GameStateStorage {
             .apply()
     }
 
+    fun loadKnownOpponentHands(context: Context): Map<Int, List<Card>> {
+        val json = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getString(KNOWN_HANDS_KEY, null) ?: return emptyMap()
+        return GameStateCodec.decodeKnownOpponentHands(json) ?: emptyMap()
+    }
+
+    fun saveKnownOpponentHands(context: Context, hands: Map<Int, List<Card>>) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KNOWN_HANDS_KEY, GameStateCodec.encodeKnownOpponentHands(hands))
+            .apply()
+    }
+
+    fun clearKnownOpponentHands(context: Context) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KNOWN_HANDS_KEY)
+            .apply()
+    }
+
     fun clear(context: Context) {
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -48,5 +72,12 @@ internal object GameStateCodec {
 
     fun decode(json: String): GameState? = runCatching {
         gson.fromJson(json, GameState::class.java)
+    }.getOrNull()
+
+    fun encodeKnownOpponentHands(hands: Map<Int, List<Card>>): String = gson.toJson(hands)
+
+    fun decodeKnownOpponentHands(json: String): Map<Int, List<Card>>? = runCatching {
+        val type: Type = object : TypeToken<Map<Int, List<Card>>>() {}.type
+        gson.fromJson<Map<Int, List<Card>>>(json, type)
     }.getOrNull()
 }

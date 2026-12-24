@@ -282,6 +282,7 @@ private fun DurakHelperApp(
                 onNewGame = {
                     game = null
                     GameStateStorage.clear(context)
+                    GameStateStorage.clearKnownOpponentHands(context)
                 }
             )
         }
@@ -441,8 +442,9 @@ private fun GameOverview(
     onGameChange: (GameState) -> Unit,
     onNewGame: () -> Unit
 ) {
+    val context = LocalContext.current
     var knownOpponentHands by remember(game.config.playerCount) {
-        mutableStateOf<Map<Int, List<Card>>>(emptyMap())
+        mutableStateOf(GameStateStorage.loadKnownOpponentHands(context))
     }
     var history by remember(game.config.playerCount, game.config.deckSize, game.config.mode) {
         mutableStateOf(GameStateHistory.create(limit = 30))
@@ -480,7 +482,10 @@ private fun GameOverview(
         KnownOpponentCardsSection(
             game = game,
             knownOpponentHands = activeKnownOpponentHands,
-            onKnownHandsChange = { knownOpponentHands = it },
+            onKnownHandsChange = {
+                knownOpponentHands = it
+                GameStateStorage.saveKnownOpponentHands(context, it)
+            },
             onGameChange = updateGame
         )
         TurnControls(
