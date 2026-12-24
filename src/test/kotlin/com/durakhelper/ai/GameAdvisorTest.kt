@@ -924,4 +924,46 @@ class GameAdvisorTest {
         }
     }
 
+
+    @Test
+    fun advisorReturnsLegalTransferRecommendationsFromEveryDefenderSeat() {
+        val config = GameConfig(playerCount = 6, mode = GameMode.PEREVODNOY)
+        for (defender in 0 until config.playerCount) {
+            val attacker = (defender + config.playerCount - 1) % config.playerCount
+            val scenario = (0..1000).firstNotNullOfOrNull { seed ->
+                val initial = GameFactory.create(
+                    config,
+                    (0 until config.playerCount).map { "p$it" },
+                    Random(seed)
+                )
+                val attackCard = initial.players[attacker].hand.firstOrNull { card ->
+                    initial.players[defender].hand.any { it.rank == card.rank }
+                } ?: return@firstNotNullOfOrNull null
+                val attackState = initial.copy(
+                    attackerIndex = attacker,
+                    defenderIndex = defender,
+                    currentPlayerIndex = attacker
+                )
+                GameEngine.attack(attackState, attackCard)
+            } ?: error("Could not find a transfer scenario for defender $defender")
+
+            val state = scenario
+            val knownHands = state.players.indices
+                .filter { it != defender }
+                .associateWith { index -> state.players[index].hand.take(1) }
+            val recommendations = GameAdvisor.recommend(state, knownHands)
+            val legalMoves = LegalMoveGenerator.forCurrentPlayer(state)
+
+            assertTrue(recommendations.isNotEmpty(), "No transfer recommendations for defender $defender")
+            assertTrue(
+                legalMoves.toSet() == recommendations.map { it.move }.toSet(),
+                "Advisor returned an incomplete or illegal transfer move set for defender $defender"
+            )
+            assertTrue(
+                recommendations.any { it.move.type == MoveType.TRANSFER },
+                "No transfer option was recommended for defender $defender"
+            )
+        }
+    }
+
 }
