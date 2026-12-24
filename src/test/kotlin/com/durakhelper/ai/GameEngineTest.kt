@@ -72,7 +72,8 @@ class GameEngineTest {
                     ))
                     2 -> player.copy(hand = listOf(
                         Card(Rank.SEVEN, Suit.CLUBS),
-                        Card(Rank.SEVEN, Suit.SPADES)
+                        Card(Rank.SEVEN, Suit.SPADES),
+                        Card(Rank.EIGHT, Suit.DIAMONDS)
                     ))
                     else -> player
                 }
