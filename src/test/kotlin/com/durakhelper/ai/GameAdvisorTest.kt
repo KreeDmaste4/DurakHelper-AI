@@ -3,6 +3,7 @@ package com.durakhelper.ai
 import com.durakhelper.ai.model.*
 import com.durakhelper.ai.rules.CardRules
 import com.durakhelper.ai.rules.GameAdvisor
+import com.durakhelper.ai.rules.GameStateValidator
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.MoveType
 import com.durakhelper.ai.rules.MoveAdvisor
@@ -659,6 +660,51 @@ class GameAdvisorTest {
             it.move.type == MoveType.DEFEND && it.move.card == defenseCard
         }
         assertEquals(0.0, recommendation.followUpPotential)
+    }
+
+    @Test
+    fun freshGameHasEveryDeckCardTrackedExactlyOnce() {
+        val state = newGame(seed = 184)
+        val report = GameStateValidator.validate(state)
+
+        assertTrue(report.isValid)
+        assertEquals(state.config.deckSize.cardCount, report.trackedCount)
+        assertTrue(report.duplicateCards.isEmpty())
+        assertTrue(report.missingCards.isEmpty())
+    }
+
+    @Test
+    fun duplicateCardIsReportedAcrossTrackedZones() {
+        val state = newGame(seed = 185)
+        val duplicate = state.drawPile.first()
+        val players = state.players.toMutableList()
+        players[0] = players[0].copy(hand = players[0].hand + duplicate)
+        val report = GameStateValidator.validate(state.copy(players = players))
+
+        assertTrue(!report.isValid)
+        assertTrue(duplicate in report.duplicateCards)
+    }
+
+    @Test
+    fun missingCardIsReportedWhenRemovedFromAllZones() {
+        val state = newGame(seed = 186)
+        val missing = state.drawPile.first()
+        val report = GameStateValidator.validate(
+            state.copy(drawPile = state.drawPile - missing)
+        )
+
+        assertTrue(!report.isValid)
+        assertTrue(missing in report.missingCards)
+    }
+
+    @Test
+    fun trumpIndicatorIsNotCountedAsAnExtraCard() {
+        val state = newGame(seed = 187)
+        val report = GameStateValidator.validate(state)
+
+        assertEquals(state.config.deckSize.cardCount, report.trackedCount)
+        assertTrue(state.trumpCard != null)
+        assertTrue(report.isValid)
     }
 
 }

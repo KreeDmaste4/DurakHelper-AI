@@ -60,6 +60,7 @@ import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.vision.OcrCardParser
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.GameAdvisor
+import com.durakhelper.ai.rules.GameStateValidator
 import com.durakhelper.ai.rules.MoveRecommendation
 import com.durakhelper.ai.rules.LegalMoveGenerator
 import com.durakhelper.ai.rules.MoveType
@@ -408,6 +409,7 @@ private fun GameOverview(
         .mapValues { (index, cards) -> cards.filter { it in game.players[index].hand } }
         .filterValues { it.isNotEmpty() }
 
+    CardTrackingSection(game)
     SectionCard("Стол") {
         Text("Козырь: ${game.trumpSuit?.symbol ?: "—"}", color = Color(0xFFFFD166), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Карт в колоде: ${game.drawPile.size}", color = Color.White)
@@ -457,6 +459,39 @@ private fun GameOverview(
     }
 }
 
+
+@Composable
+private fun CardTrackingSection(game: GameState) {
+    val report = remember(game) { GameStateValidator.validate(game) }
+
+    SectionCard("Проверка целостности колоды") {
+        Text(
+            "Учтено карт: ${report.trackedCount} из ${report.expectedCount}",
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            if (report.isValid) "Все карты учтены ровно по одному разу."
+            else "Обнаружены расхождения в учёте карт.",
+            color = if (report.isValid) Color(0xFF71D6A0) else Color(0xFFFFB86B),
+            fontWeight = FontWeight.SemiBold
+        )
+        if (report.duplicateCards.isNotEmpty()) {
+            Text(
+                "Дубликаты: ${report.duplicateCards.joinToString("  ")}",
+                color = Color(0xFFFF7777),
+                fontSize = 12.sp
+            )
+        }
+        if (report.missingCards.isNotEmpty()) {
+            Text(
+                "Не найдены в руке, колоде, на столе или в отбое: ${report.missingCards.joinToString("  ")}",
+                color = Color(0xFFFFB86B),
+                fontSize = 12.sp
+            )
+        }
+    }
+}
 
 @Composable
 private fun KnownOpponentCardsSection(
