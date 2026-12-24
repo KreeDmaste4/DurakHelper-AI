@@ -77,6 +77,30 @@ class GameEngineTest {
         assertEquals(1, before.defenderIndex)
     }
 
+    @Test fun transferSkipsPlayersWhoHaveAlreadyEmptiedTheirHands() {
+        val before = state().copy(
+            table = listOf(AttackPair(Card(Rank.SIX, Suit.CLUBS), null, 0)),
+            currentPlayerIndex = 1,
+            phase = RoundPhase.DEFENSE,
+            drawPile = emptyList()
+        )
+        val players = before.players.toMutableList()
+        players[0] = players[0].copy(hand = listOf(
+            Card(Rank.NINE, Suit.HEARTS),
+            Card(Rank.SEVEN, Suit.DIAMONDS)
+        ))
+        players[2] = players[2].copy(hand = emptyList())
+
+        val after = GameEngine.transfer(
+            before.copy(players = players),
+            Card(Rank.SIX, Suit.SPADES)
+        )
+
+        assertEquals(0, after.defenderIndex)
+        assertEquals(0, after.currentPlayerIndex)
+        assertEquals(2, after.table.size)
+    }
+
     @Test fun transferIsRejectedInPodkidnoyMode() {
         val before = state(GameMode.PODKIDNOY).copy(
             table = listOf(AttackPair(Card(Rank.SIX, Suit.CLUBS), null, 0)),

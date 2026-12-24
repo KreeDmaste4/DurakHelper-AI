@@ -44,8 +44,12 @@ object LegalMoveGenerator {
                         hand = hand,
                         table = state.table,
                         mode = state.config.mode,
-                        nextDefenderIndex = state.nextPlayer(state.defenderIndex),
-                        nextDefenderHandSize = state.players[state.nextPlayer(state.defenderIndex)].hand.size
+                        nextDefenderIndex = state.nextActivePlayer(state.nextPlayer(state.defenderIndex))
+                            ?.takeIf { it != state.defenderIndex } ?: return emptyList(),
+                        nextDefenderHandSize = state.players[
+                            state.nextActivePlayer(state.nextPlayer(state.defenderIndex))
+                                ?.takeIf { it != state.defenderIndex } ?: return emptyList()
+                        ].hand.size
                     )
             }
 

@@ -203,7 +203,11 @@ object GameEngine {
         require(state.table.isNotEmpty()) { "There is no attack to transfer" }
         require(state.table.none { it.defenseCard != null }) { "A transfer is only allowed before any attack has been covered" }
 
-        val nextDefender = state.nextPlayer(state.defenderIndex)
+        // A player who has emptied their hand after the draw pile runs out is out of the game.
+        // Skip eliminated seats, and never transfer the attack back to the current defender.
+        val nextDefender = state.nextActivePlayer(state.nextPlayer(state.defenderIndex))
+            ?.takeIf { it != state.defenderIndex }
+            ?: throw IllegalArgumentException("There is no other active player to receive the transfer")
         val legal = LegalMoveGenerator.transfers(
             hand = state.players[state.defenderIndex].hand,
             table = state.table,

@@ -168,6 +168,23 @@ class LegalMoveGeneratorTest {
     }
 
     @Test
+    fun stateAwareTransferSkipsPlayersWhoHaveNoCards() {
+        val transfer = Card(Rank.SIX, Suit.SPADES)
+        val nextActiveCard = Card(Rank.QUEEN, Suit.HEARTS)
+        val table = listOf(AttackPair(Card(Rank.SIX, Suit.CLUBS), null, 0))
+        val state = gameState(
+            RoundPhase.DEFENSE,
+            1,
+            table,
+            listOf(listOf(nextActiveCard), listOf(transfer), emptyList())
+        ).copy(drawPile = emptyList())
+
+        val moves = LegalMoveGenerator.forCurrentPlayer(state)
+
+        assertEquals(0, moves.single { it.type == MoveType.TRANSFER }.targetPlayerIndex)
+    }
+
+    @Test
     fun podkidnoyModeDoesNotAllowTransfer() {
         val table = listOf(AttackPair(Card(Rank.SIX, Suit.CLUBS), null, 0))
         assertTrue(LegalMoveGenerator.transfers(
