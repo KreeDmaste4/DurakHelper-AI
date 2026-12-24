@@ -57,6 +57,9 @@ import com.durakhelper.ai.model.RoundPhase
 import com.durakhelper.ai.model.Rank
 import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.vision.OcrCardParser
+import com.durakhelper.ai.rules.GameEngine
+import com.durakhelper.ai.rules.LegalMoveGenerator
+import com.durakhelper.ai.rules.MoveType
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -398,6 +401,7 @@ private fun GameOverview(
         Text("Атакующий: ${game.players[game.attackerIndex].id}", color = Color(0xFFFF7777))
         Text("Защищающийся: ${game.players[game.defenderIndex].id}", color = Color(0xFF71D6A0))
         Text("Фаза: ${phaseLabel(game.phase)}", color = Color.White)
+        TurnControls(game = game, onGameChange = onGameChange)
         Spacer(Modifier.height(6.dp))
         Text("Игроки", color = Color.White, fontWeight = FontWeight.SemiBold)
         game.players.forEachIndexed { index, player ->
@@ -430,6 +434,83 @@ private fun GameOverview(
     }
 }
 
+
+@Composable
+private fun TurnControls(game: GameState, onGameChange: (GameState) -> Unit) {
+    SectionCard("Управление ходом") {
+        Text("Сейчас ходит: ${game.players[game.currentPlayerIndex].id}", color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold)
+        if (game.table.isEmpty()) {
+            Text("На столе пока нет карт.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
+        } else {
+            Text("Карты на столе", color = Color.White, fontWeight = FontWeight.SemiBold)
+            game.table.forEach { pair ->
+                Text(
+                    "${pair.attackCard}  →  ${pair.defenseCard ?: "не отбита"}",
+                    color = Color(0xFFDCE3EC), fontSize = 16.sp
+                )
+            }
+        }
+
+        when (game.phase) {
+            RoundPhase.ROUND_FINISHED -> {
+                Button(
+                    onClick = { onGameChange(GameEngine.finishRound(game)) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Завершить раунд и раздать карты") }
+            }
+            RoundPhase.GAME_FINISHED -> {
+                Text(
+                    game.loserIndex?.let { "Игра завершена. Дурак: ${game.players[it].id}" }
+                        ?: "Игра завершена.",
+                    color = Color(0xFFFFD166), fontWeight = FontWeight.Bold
+                )
+            }
+            else -> {
+                val legalMoves = LegalMoveGenerator.forCurrentPlayer(game)
+                val currentHand = game.players[game.currentPlayerIndex].hand
+                Text("Карты текущего игрока", color = Color.White, fontWeight = FontWeight.SemiBold)
+                if (currentHand.isEmpty()) {
+                    Text("У текущего игрока нет карт.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
+                } else {
+                    currentHand.forEach { card ->
+                        Text(card.toString(), color = Color(0xFFFFD166), fontSize = 15.sp)
+                    }
+                }
+                if (legalMoves.isEmpty()) {
+                    Text(
+                        "Для текущей фазы нет доступных действий. Проверь состояние игры или выбери карты вручную.",
+                        color = Color(0xFFFFB86B), fontSize = 12.sp
+                    )
+                } else {
+                    legalMoves.forEach { move ->
+                        val label = when (move.type) {
+                            MoveType.ATTACK -> "Атаковать: ${move.card}"
+                            MoveType.THROW_IN -> "Подкинуть: ${move.card}"
+                            MoveType.DEFEND -> "Отбить: ${move.card}"
+                            MoveType.TRANSFER -> "Перевести: ${move.card}"
+                            MoveType.TAKE -> "Взять карты со стола"
+                            MoveType.PASS -> "Пас"
+                        }
+                        Button(
+                            onClick = {
+                                val updated = when (move.type) {
+                                    MoveType.ATTACK -> GameEngine.attack(game, requireNotNull(move.card))
+                                    MoveType.THROW_IN -> GameEngine.throwIn(game, requireNotNull(move.card))
+                                    MoveType.DEFEND -> GameEngine.defend(game, requireNotNull(move.card))
+                                    MoveType.TRANSFER -> GameEngine.transfer(game, requireNotNull(move.card))
+                                    MoveType.TAKE -> GameEngine.take(game)
+                                    MoveType.PASS -> GameEngine.passThrowIn(game)
+                                }
+                                onGameChange(updated)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(label) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun HandEditorSection(game: GameState, onGameChange: (GameState) -> Unit) {
