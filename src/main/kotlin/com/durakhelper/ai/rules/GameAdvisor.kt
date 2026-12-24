@@ -8,6 +8,12 @@ import com.durakhelper.ai.model.GameState
  * State-aware move ranking. Hidden opponent cards are never read from their hands:
  * callers may provide only cards that have actually been revealed or tracked.
  */
+enum class RiskBand(val label: String) {
+    LOW("низкий"),
+    MEDIUM("средний"),
+    HIGH("высокий")
+}
+
 data class MoveRecommendation(
     val move: LegalMove,
     /** Estimated chance that an opponent can beat an attack/throw-in card. */
@@ -19,7 +25,15 @@ data class MoveRecommendation(
     val expectedResponseCost: Double = 0.0,
     /** Best estimated safety of a follow-up attack using the cards left in hand. */
     val followUpPotential: Double = 0.0
-)
+) {
+    /** Human-readable band for the estimated response risk; thresholds are heuristic. */
+    val riskBand: RiskBand
+        get() = when {
+            estimatedRisk < 0.25 -> RiskBand.LOW
+            estimatedRisk < 0.50 -> RiskBand.MEDIUM
+            else -> RiskBand.HIGH
+        }
+}
 
 object GameAdvisor {
     fun recommend(
