@@ -9,6 +9,7 @@ import com.durakhelper.ai.rules.MoveType
 import com.durakhelper.ai.rules.MoveAdvisor
 import com.durakhelper.ai.rules.OpponentKnowledgeAnalysis
 import com.durakhelper.ai.rules.LegalMove
+import com.durakhelper.ai.rules.LegalMoveGenerator
 import com.durakhelper.ai.rules.MoveRecommendation
 import com.durakhelper.ai.rules.RiskBand
 import kotlin.random.Random
@@ -850,9 +851,8 @@ class GameAdvisorTest {
             val legalMoves = LegalMoveGenerator.forCurrentPlayer(turnState)
 
             assertTrue(recommendations.isNotEmpty(), "No recommendations for attacker $attacker")
-            assertEquals(
-                legalMoves.toSet(),
-                recommendations.map { it.move }.toSet(),
+            assertTrue(
+                legalMoves.toSet() == recommendations.map { it.move }.toSet(),
                 "Advisor returned an incomplete or illegal move set for attacker $attacker"
             )
         }
