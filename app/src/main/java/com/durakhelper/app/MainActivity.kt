@@ -543,7 +543,10 @@ private fun GameOverview(
         HandEditorSection(game = game, onGameChange = updateGame)
         OutlinedButton(
             onClick = {
+                history = GameStateHistory.create()
+                knownOpponentHands = emptyMap()
                 GameStateStorage.clearHistory(context)
+                GameStateStorage.clearKnownOpponentHands(context)
                 onNewGame()
             },
             modifier = Modifier.fillMaxWidth()
