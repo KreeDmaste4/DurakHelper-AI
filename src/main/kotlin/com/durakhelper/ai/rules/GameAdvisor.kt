@@ -250,7 +250,7 @@ object GameAdvisor {
         val coveredCount = remainingAttacks.indices.count {
             assign(it, mutableSetOf())
         }
-        return (remainingAttacks.size - coveredCount) * 25
+        return (remainingAttacks.size - coveredCount) * 40
     }
 
     /**
