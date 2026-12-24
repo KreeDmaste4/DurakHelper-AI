@@ -636,6 +636,10 @@ private fun TurnControls(
                         color = Color(0xFFFFD166), fontSize = 16.sp, fontWeight = FontWeight.Bold
                     )
                     Text(best.explanation, color = Color(0xFFB9C5D3), fontSize = 12.sp)
+                    Text(
+                        "Цена хода: ${best.resourceCost} • цена возможного ответа: ${best.expectedResponseCost.toInt()} • потенциал следующей атаки: ${(best.followUpPotential * 100).toInt()}%",
+                        color = Color(0xFF9AA7B7), fontSize = 11.sp
+                    )
                     recommendations.forEach { recommendation ->
                         val move = recommendation.move
                         val label = when (move.type) {
@@ -652,6 +656,10 @@ private fun TurnControls(
                                     " • риск ответа: ${(recommendation.estimatedRisk * 100).toInt()}%"
                                 else "",
                             color = Color(0xFF9AA7B7), fontSize = 11.sp
+                        )
+                        Text(
+                            "Цена хода: ${recommendation.resourceCost} • цена возможного ответа: ${recommendation.expectedResponseCost.toInt()} • потенциал следующей атаки: ${(recommendation.followUpPotential * 100).toInt()}%",
+                            color = Color(0xFF7F8B99), fontSize = 10.sp
                         )
                         Button(
                             onClick = {
