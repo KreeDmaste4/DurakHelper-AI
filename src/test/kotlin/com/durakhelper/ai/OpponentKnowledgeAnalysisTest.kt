@@ -1,12 +1,18 @@
 package com.durakhelper.ai
 
 import com.durakhelper.ai.model.Card
+import com.durakhelper.ai.model.DeckSize
+import com.durakhelper.ai.model.GameConfig
+import com.durakhelper.ai.model.GameMode
+import com.durakhelper.ai.model.GameState
+import com.durakhelper.ai.model.PlayerState
 import com.durakhelper.ai.model.Rank
 import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.rules.OpponentKnowledgeAnalysis
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class OpponentKnowledgeAnalysisTest {
     @Test
@@ -48,5 +54,52 @@ class OpponentKnowledgeAnalysisTest {
                 Suit.SPADES
             )
         }
+    }    
+    @Test
+    fun reconcileRemovesCardsThatAreNoLongerInTheirOwnersHands() {
+        val knownCard = Card(Rank.ACE, Suit.HEARTS)
+        val playedCard = Card(Rank.KING, Suit.CLUBS)
+        val state = GameState(
+            config = GameConfig(playerCount = 2, deckSize = DeckSize.CARDS_24, mode = GameMode.PODKIDNOY),
+            players = listOf(
+                PlayerState("Player 1", listOf(Card(Rank.NINE, Suit.SPADES))),
+                PlayerState("Player 2", listOf(knownCard))
+            ),
+            drawPile = emptyList(),
+            trumpCard = Card(Rank.TEN, Suit.DIAMONDS),
+            discardPile = listOf(playedCard),
+            attackerIndex = 0,
+            defenderIndex = 1
+        )
+
+        val result = OpponentKnowledgeAnalysis.reconcile(
+            state,
+            mapOf(1 to listOf(knownCard, playedCard), 3 to listOf(playedCard))
+        )
+
+        assertEquals(mapOf(1 to listOf(knownCard)), result)
     }
+
+    @Test
+    fun reconcileRemovesPlayersWithNoRemainingKnownCards() {
+        val state = GameState(
+            config = GameConfig(playerCount = 2, deckSize = DeckSize.CARDS_24, mode = GameMode.PODKIDNOY),
+            players = listOf(
+                PlayerState("Player 1", emptyList()),
+                PlayerState("Player 2", listOf(Card(Rank.NINE, Suit.SPADES)))
+            ),
+            drawPile = emptyList(),
+            trumpCard = Card(Rank.TEN, Suit.DIAMONDS),
+            attackerIndex = 0,
+            defenderIndex = 1
+        )
+
+        val result = OpponentKnowledgeAnalysis.reconcile(
+            state,
+            mapOf(1 to listOf(Card(Rank.ACE, Suit.HEARTS)))
+        )
+
+        assertTrue(result.isEmpty())
+    }
+
 }

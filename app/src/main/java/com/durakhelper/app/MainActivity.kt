@@ -462,6 +462,11 @@ private fun GameOverview(
         if (next != game) {
             history = history.record(game)
             GameStateStorage.saveHistory(context, history.allSnapshots(), history.allRedoSnapshots())
+            val reconciledKnowledge = OpponentKnowledgeAnalysis.reconcile(next, knownOpponentHands)
+            if (reconciledKnowledge != knownOpponentHands) {
+                knownOpponentHands = reconciledKnowledge
+                GameStateStorage.saveKnownOpponentHands(context, reconciledKnowledge)
+            }
             onGameChange(next)
         }
     }
@@ -469,13 +474,23 @@ private fun GameOverview(
         val (updatedHistory, previousState) = history.undo(game)
         history = updatedHistory
         GameStateStorage.saveHistory(context, history.allSnapshots(), history.allRedoSnapshots())
-        previousState?.let(onGameChange)
+        previousState?.let { restored ->
+            val reconciledKnowledge = OpponentKnowledgeAnalysis.reconcile(restored, knownOpponentHands)
+            knownOpponentHands = reconciledKnowledge
+            GameStateStorage.saveKnownOpponentHands(context, reconciledKnowledge)
+            onGameChange(restored)
+        }
     }
     val redoLastAction: () -> Unit = {
         val (updatedHistory, nextState) = history.redo(game)
         history = updatedHistory
         GameStateStorage.saveHistory(context, history.allSnapshots(), history.allRedoSnapshots())
-        nextState?.let(onGameChange)
+        nextState?.let { restored ->
+            val reconciledKnowledge = OpponentKnowledgeAnalysis.reconcile(restored, knownOpponentHands)
+            knownOpponentHands = reconciledKnowledge
+            GameStateStorage.saveKnownOpponentHands(context, reconciledKnowledge)
+            onGameChange(restored)
+        }
     }
     val activeKnownOpponentHands = knownOpponentHands
         .filterKeys { it in game.players.indices && it != 0 }
