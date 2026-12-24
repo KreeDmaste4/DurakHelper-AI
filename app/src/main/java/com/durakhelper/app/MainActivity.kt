@@ -61,6 +61,7 @@ import com.durakhelper.ai.vision.OcrCardParser
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.GameStateValidator
+import com.durakhelper.ai.rules.GameStateHistory
 import com.durakhelper.ai.rules.MoveRecommendation
 import com.durakhelper.ai.rules.LegalMoveGenerator
 import com.durakhelper.ai.rules.MoveType
@@ -404,6 +405,20 @@ private fun GameOverview(
     var knownOpponentHands by remember(game.config.playerCount) {
         mutableStateOf<Map<Int, List<Card>>>(emptyMap())
     }
+    var history by remember(game.config.playerCount, game.config.deckSize, game.config.mode) {
+        mutableStateOf(GameStateHistory.create(limit = 30))
+    }
+    val updateGame: (GameState) -> Unit = { next ->
+        if (next != game) {
+            history = history.record(game)
+            onGameChange(next)
+        }
+    }
+    val undoLastAction: () -> Unit = {
+        val (updatedHistory, previousState) = history.undo()
+        history = updatedHistory
+        previousState?.let(onGameChange)
+    }
     val activeKnownOpponentHands = knownOpponentHands
         .filterKeys { it in game.players.indices && it != 0 }
         .mapValues { (index, cards) -> cards.filter { it in game.players[index].hand } }
@@ -411,6 +426,12 @@ private fun GameOverview(
 
     CardTrackingSection(game)
     SectionCard("Стол") {
+        if (history.canUndo) {
+            OutlinedButton(onClick = undoLastAction, modifier = Modifier.fillMaxWidth()) {
+                Text("Отменить последнее действие")
+            }
+            Text("В истории: ${history.size} действий", color = Color(0xFF9AA7B7), fontSize = 11.sp)
+        }
         Text("Козырь: ${game.trumpSuit?.symbol ?: "—"}", color = Color(0xFFFFD166), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Карт в колоде: ${game.drawPile.size}", color = Color.White)
         Text("Атакующий: ${game.players[game.attackerIndex].id}", color = Color(0xFFFF7777))
@@ -420,7 +441,7 @@ private fun GameOverview(
             game = game,
             knownOpponentHands = activeKnownOpponentHands,
             onKnownHandsChange = { knownOpponentHands = it },
-            onGameChange = onGameChange
+            onGameChange = updateGame
         )
         TurnControls(
             game = game,
@@ -449,12 +470,12 @@ private fun GameOverview(
                     OutlinedButton(onClick = {
                         val players = game.players.toMutableList()
                         players[0] = players[0].copy(hand = players[0].hand - card)
-                        onGameChange(game.copy(players = players))
+                        updateGame(game.copy(players = players))
                     }) { Text("Убрать") }
                 }
             }
         }
-        HandEditorSection(game = game, onGameChange = onGameChange)
+        HandEditorSection(game = game, onGameChange = updateGame)
         OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) { Text("Новая игра") }
     }
 }
