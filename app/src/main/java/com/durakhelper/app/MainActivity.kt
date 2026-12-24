@@ -479,6 +479,7 @@ private fun GameOverview(
         .mapValues { (index, cards) -> cards.filter { it in game.players[index].hand } }
         .filterValues { it.isNotEmpty() }
 
+    GameStateDiagnosticsSection(game)
     CardTrackingSection(game)
     SectionCard("Стол") {
         Text("Игра сохраняется автоматически и восстановится после повторного открытия приложения.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
@@ -592,6 +593,34 @@ private fun PlayerNamesSection(game: GameState, onGameChange: (GameState) -> Uni
             enabled = changed && validationError == null,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Сохранить имена") }
+    }
+}
+
+@Composable
+private fun GameStateDiagnosticsSection(game: GameState) {
+    val errors = remember(game) { GameStateValidator.validate(game) }
+
+    SectionCard("Проверка состояния игры") {
+        Text(
+            if (errors.isEmpty()) "Состояние игры корректно."
+            else "Найдено проблем: ${errors.size}",
+            color = if (errors.isEmpty()) Color(0xFF71D6A0) else Color(0xFFFF7777),
+            fontWeight = FontWeight.SemiBold
+        )
+        if (errors.isNotEmpty()) {
+            errors.forEachIndexed { index, error ->
+                Text(
+                    "${index + 1}. $error",
+                    color = Color(0xFFFFB86B),
+                    fontSize = 12.sp
+                )
+            }
+            Text(
+                "Проверь ручной ввод карт и последнее действие: ошибки могут означать, что карта потерялась, продублировалась или ход нарушает правила.",
+                color = Color(0xFF9AA7B7),
+                fontSize = 12.sp
+            )
+        }
     }
 }
 
