@@ -7,6 +7,9 @@ import com.durakhelper.ai.rules.GameStateValidator
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.MoveType
 import com.durakhelper.ai.rules.MoveAdvisor
+import com.durakhelper.ai.rules.LegalMove
+import com.durakhelper.ai.rules.MoveRecommendation
+import com.durakhelper.ai.rules.RiskBand
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
