@@ -966,4 +966,45 @@ class GameAdvisorTest {
         }
     }
 
+    @Test
+    fun transferRecommendationsSkipEliminatedPlayersWhenSelectingNextDefender() {
+        val scenario = (0..2000).firstNotNullOfOrNull { seed ->
+            val initial = newGame(seed, players = 4)
+            val attacker = initial.attackerIndex
+            val defender = initial.nextPlayer(attacker)
+            val attack = initial.players[attacker].hand.first()
+            val opened = GameEngine.attack(initial, attack)
+            val transferCard = opened.players[defender].hand.firstOrNull {
+                it.rank == attack.rank
+            } ?: return@firstNotNullOfOrNull null
+            Triple(opened, defender, transferCard)
+        } ?: error("Could not find a transfer scenario")
+
+        val (opened, defender, transferCard) = scenario
+        val eliminatedSeat = opened.nextPlayer(defender)
+        val nextActiveSeat = opened.nextActivePlayer(opened.nextPlayer(eliminatedSeat))
+            ?: error("Expected another active player")
+
+        val players = opened.players.toMutableList()
+        players[eliminatedSeat] = players[eliminatedSeat].copy(hand = emptyList())
+        val state = opened.copy(players = players, currentPlayerIndex = defender)
+
+        val legalMoves = LegalMoveGenerator.forCurrentPlayer(state)
+        val recommendations = GameAdvisor.recommend(state)
+
+        assertTrue(
+            legalMoves.any {
+                it.type == MoveType.TRANSFER &&
+                    it.card == transferCard &&
+                    it.targetPlayerIndex == nextActiveSeat
+            },
+            "Transfer should target the next player who still has cards"
+        )
+        assertTrue(
+            legalMoves.filter { it.type == MoveType.TRANSFER }
+                .all { it.targetPlayerIndex == nextActiveSeat },
+            "An eliminated player must never become the transfer target"
+        )
+        assertEquals(legalMoves.toSet(), recommendations.map { it.move }.toSet())
+    }
 }
