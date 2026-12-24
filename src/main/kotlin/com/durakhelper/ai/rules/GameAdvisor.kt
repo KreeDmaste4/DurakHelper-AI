@@ -138,6 +138,9 @@ object GameAdvisor {
                             val nextDefender = state.nextActivePlayer(
                                 state.nextPlayer(state.defenderIndex)
                             ) ?: return@run 0.0
+                            // If only the current defender still has cards, there is no
+                            // opponent for the hypothetical next attack.
+                            if (nextDefender == currentIndex) return@run 0.0
                             val knownNextDefenderCards = knownOpponentHands[nextDefender].orEmpty()
                             val nextDefenderHandSize = state.players[nextDefender].hand.size
                             estimateFollowUpPotential(

@@ -514,4 +514,39 @@ class GameAdvisorTest {
         assertEquals(expected, actual)
     }
 
+    @Test
+    fun defenseLookaheadReturnsZeroWhenNoOtherPlayerHasCards() {
+        val initial = newGame(seed = 991, players = 3)
+        val attack = initial.players[initial.attackerIndex].hand.first()
+        val opened = GameEngine.attack(initial, attack)
+        val defender = opened.defenderIndex
+        val defenseCard = opened.players[defender].hand.firstOrNull {
+            com.durakhelper.ai.rules.CardRules.canBeat(
+                it, attack, requireNotNull(opened.trumpSuit)
+            )
+        } ?: return
+
+        val remainingCards = opened.players.flatMap { it.hand } +
+            opened.drawPile + opened.table.flatMap {
+                listOfNotNull(it.attackCard, it.defenseCard)
+            } + opened.discardPile
+        val players = opened.players.mapIndexed { index, player ->
+            if (index == defender) player
+            else player.copy(hand = emptyList())
+        }
+        val state = opened.copy(
+            players = players,
+            drawPile = emptyList(),
+            discardPile = opened.discardPile + remainingCards.filterNot {
+                it in players[defender].hand || it in opened.table.flatMap {
+                    listOfNotNull(it.attackCard, it.defenseCard)
+                } || it in opened.discardPile
+            }.filter { it != defenseCard }
+        )
+        val recommendation = GameAdvisor.recommend(state).first {
+            it.move.type == MoveType.DEFEND && it.move.card == defenseCard
+        }
+        assertEquals(0.0, recommendation.followUpPotential)
+    }
+
 }
