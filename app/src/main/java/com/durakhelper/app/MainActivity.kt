@@ -462,7 +462,7 @@ private fun GameOverview(
 
 @Composable
 private fun CardTrackingSection(game: GameState) {
-    val report = remember(game) { GameStateValidator.validate(game) }
+    val report = remember(game) { GameStateValidator.cardTrackingReport(game) }
 
     SectionCard("Проверка целостности колоды") {
         Text(
