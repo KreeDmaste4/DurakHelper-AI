@@ -63,6 +63,7 @@ import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.vision.OcrCardParser
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.GameHandEditor
+import com.durakhelper.ai.rules.HandAnalysis
 import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.GameStateValidator
 import com.durakhelper.ai.rules.GameStateHistory
@@ -839,6 +840,17 @@ private fun TurnControls(
                 val recommendations = recommendationState.value
                 val currentHand = game.players[game.currentPlayerIndex].hand
                 Text("Карты текущего игрока", color = Color.White, fontWeight = FontWeight.SemiBold)
+                val handAnalysis = HandAnalysis.analyze(currentHand, game.trumpSuit)
+                Text(
+                    "Козыри: ${handAnalysis.trumpCount} • Старшие карты (Q–A): ${handAnalysis.highCardCount} • Пар по достоинству: ${handAnalysis.pairedRanks.joinToString { it.label }.ifEmpty { "нет" }}",
+                    color = Color(0xFFFFD166), fontSize = 12.sp
+                )
+                Text(
+                    Suit.entries.joinToString(" • ") { suit ->
+                        "${suit.symbol}: ${handAnalysis.suitCounts[suit] ?: 0}"
+                    },
+                    color = Color(0xFF9AA7B7), fontSize = 11.sp
+                )
                 if (currentHand.isEmpty()) {
                     Text("У текущего игрока нет карт.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
                 } else {
