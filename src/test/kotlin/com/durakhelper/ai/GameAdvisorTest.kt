@@ -131,6 +131,16 @@ class GameAdvisorTest {
             neededCardCost > alternativeCost,
             "The advisor should preserve the only card that can cover the second attack"
         )
+        val alternativePosition = recommendations.indexOfFirst {
+            it.move.type == MoveType.DEFEND && it.move.card == alternative
+        }
+        val neededCardPosition = recommendations.indexOfFirst {
+            it.move.type == MoveType.DEFEND && it.move.card == neededCard
+        }
+        assertTrue(
+            alternativePosition < neededCardPosition,
+            "The advisor should rank the defense that preserves coverage ahead of the costly defense"
+        )
     }
 
     @Test
