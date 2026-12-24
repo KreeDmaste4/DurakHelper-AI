@@ -888,7 +888,7 @@ private fun TurnControls(
                         Text(
                             recommendation.explanation +
                                 if (move.type == MoveType.ATTACK || move.type == MoveType.THROW_IN || move.type == MoveType.TRANSFER)
-                                    " • риск ответа: ${(recommendation.estimatedRisk * 100).toInt()}%"
+                                    " • риск ответа: ${(recommendation.estimatedRisk * 100).toInt()}% (${recommendation.riskBand.label})"
                                 else "",
                             color = Color(0xFF9AA7B7), fontSize = 11.sp
                         )
