@@ -1,8 +1,19 @@
 package com.durakhelper.app
 
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,18 +56,94 @@ import com.durakhelper.ai.model.RoundPhase
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
+    private var latestFrame by mutableStateOf<Bitmap?>(null)
+    private var captureActive by mutableStateOf(false)
+    private var receiverRegistered = false
+
+    private val captureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+            captureActive = true
+        }
+    }
+
+    private val frameReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                ScreenCaptureService.ACTION_FRAME -> {
+                    val path = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_PATH)
+                    if (path != null) {
+                        BitmapFactory.decodeFile(path)?.let { latestFrame = it }
+                    }
+                }
+                ScreenCaptureService.ACTION_STOPPED -> captureActive = false
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
-                DurakHelperApp()
+                DurakHelperApp(
+                    latestFrame = latestFrame,
+                    captureActive = captureActive,
+                    onStartCapture = {
+                        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        captureLauncher.launch(manager.createScreenCaptureIntent())
+                    },
+                    onStopCapture = {
+                        stopService(Intent(this, ScreenCaptureService::class.java))
+                        captureActive = false
+                    }
+                )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!receiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(ScreenCaptureService.ACTION_FRAME)
+                addAction(ScreenCaptureService.ACTION_STOPPED)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(frameReceiver, filter)
+            }
+            receiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (receiverRegistered) {
+            unregisterReceiver(frameReceiver)
+            receiverRegistered = false
+        }
+        super.onStop()
     }
 }
 
 @Composable
-private fun DurakHelperApp() {
+private fun DurakHelperApp(
+    latestFrame: Bitmap?,
+    captureActive: Boolean,
+    onStartCapture: () -> Unit,
+    onStopCapture: () -> Unit
+) {
     var playerCount by remember { mutableIntStateOf(2) }
     var mode by remember { mutableStateOf(GameMode.BOTH) }
     var use52Cards by remember { mutableStateOf(false) }
@@ -82,6 +170,13 @@ private fun DurakHelperApp() {
                 text = "Помощник для анализа игры в дурака",
                 color = Color(0xFF9AA7B7),
                 fontSize = 14.sp
+            )
+
+            ScreenCaptureSection(
+                latestFrame = latestFrame,
+                captureActive = captureActive,
+                onStartCapture = onStartCapture,
+                onStopCapture = onStopCapture
             )
 
             if (game == null) {
@@ -112,6 +207,46 @@ private fun DurakHelperApp() {
                     onNewGame = { game = null }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ScreenCaptureSection(
+    latestFrame: Bitmap?,
+    captureActive: Boolean,
+    onStartCapture: () -> Unit,
+    onStopCapture: () -> Unit
+) {
+    SectionCard(title = "Захват игрового экрана") {
+        Text(
+            if (captureActive) "Захват включён. Кадр обновляется автоматически."
+            else "Разреши Android показать экран игры, чтобы приложение могло получать кадры.",
+            color = Color(0xFFB9C5D3),
+            fontSize = 13.sp
+        )
+        if (captureActive) {
+            OutlinedButton(onClick = onStopCapture, modifier = Modifier.fillMaxWidth()) {
+                Text("Остановить захват")
+            }
+        } else {
+            Button(onClick = onStartCapture, modifier = Modifier.fillMaxWidth()) {
+                Text("Разрешить захват экрана")
+            }
+        }
+        if (latestFrame != null) {
+            Text("Последний полученный кадр", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Image(
+                bitmap = latestFrame.asImageBitmap(),
+                contentDescription = "Последний кадр захваченного экрана",
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Text(
+                "Здесь появится изображение после подтверждения системного окна Android.",
+                color = Color(0xFF7F8B99),
+                fontSize = 12.sp
+            )
         }
     }
 }
@@ -215,11 +350,6 @@ private fun GameOverview(game: GameState, onNewGame: () -> Unit) {
             color = Color(0xFFFFD166),
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold
-        )
-        Text(
-            "Пока это первый экран: следующим этапом подключим распознавание стола и ручной выбор действий.",
-            color = Color(0xFF9AA7B7),
-            fontSize = 12.sp
         )
         OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) {
             Text("Новая игра")
