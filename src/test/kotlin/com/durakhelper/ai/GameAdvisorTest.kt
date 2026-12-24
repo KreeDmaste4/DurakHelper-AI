@@ -665,7 +665,7 @@ class GameAdvisorTest {
     @Test
     fun freshGameHasEveryDeckCardTrackedExactlyOnce() {
         val state = newGame(seed = 184)
-        val report = GameStateValidator.validate(state)
+        val report = GameStateValidator.cardTrackingReport(state)
 
         assertTrue(report.isValid)
         assertEquals(state.config.deckSize.cardCount, report.trackedCount)
@@ -679,7 +679,7 @@ class GameAdvisorTest {
         val duplicate = state.drawPile.first()
         val players = state.players.toMutableList()
         players[0] = players[0].copy(hand = players[0].hand + duplicate)
-        val report = GameStateValidator.validate(state.copy(players = players))
+        val report = GameStateValidator.cardTrackingReport(state.copy(players = players))
 
         assertTrue(!report.isValid)
         assertTrue(duplicate in report.duplicateCards)
@@ -689,7 +689,7 @@ class GameAdvisorTest {
     fun missingCardIsReportedWhenRemovedFromAllZones() {
         val state = newGame(seed = 186)
         val missing = state.drawPile.first()
-        val report = GameStateValidator.validate(
+        val report = GameStateValidator.cardTrackingReport(
             state.copy(drawPile = state.drawPile - missing)
         )
 
@@ -700,7 +700,7 @@ class GameAdvisorTest {
     @Test
     fun trumpIndicatorIsNotCountedAsAnExtraCard() {
         val state = newGame(seed = 187)
-        val report = GameStateValidator.validate(state)
+        val report = GameStateValidator.cardTrackingReport(state)
 
         assertEquals(state.config.deckSize.cardCount, report.trackedCount)
         assertTrue(state.trumpCard != null)
