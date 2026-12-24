@@ -25,6 +25,30 @@ class GameAdvisorTest {
     )
 
     @Test
+    fun advisorAcceptsFilteredKnowledgeContainingCurrentPlayersRecordedCards() {
+        val state = newGame(seed = 918, players = 3)
+        val currentPlayer = state.currentPlayerIndex
+        val otherPlayer = state.players.indices.first { it != currentPlayer }
+        val recordedKnowledge = mapOf(
+            currentPlayer to state.players[currentPlayer].hand.take(2),
+            otherPlayer to state.players[otherPlayer].hand.take(2)
+        )
+
+        val safeKnowledge = OpponentKnowledgeAnalysis.forAdvisor(
+            currentPlayer,
+            recordedKnowledge
+        )
+        val recommendations = GameAdvisor.recommend(state, safeKnowledge)
+
+        assertTrue(recommendations.isNotEmpty())
+        assertEquals(
+            recordedKnowledge.getValue(otherPlayer),
+            safeKnowledge.getValue(otherPlayer)
+        )
+        assertTrue(currentPlayer !in safeKnowledge)
+    }
+
+    @Test
     fun recommendationsWorkForEverySupportedPlayerCount() {
         for (playerCount in GameConfig.MIN_PLAYERS..GameConfig.MAX_PLAYERS) {
             val state = newGame(seed = 700 + playerCount, players = playerCount)
