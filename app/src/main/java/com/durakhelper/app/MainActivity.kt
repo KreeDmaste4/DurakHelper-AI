@@ -222,6 +222,7 @@ private fun DurakHelperApp(
             ScreenCaptureSection(latestFrame, captureActive, recognizedText, recognizedCards, ocrStatus, onStartCapture, onStopCapture)
             ManualCardSection(
                 cards = manuallySelectedCards,
+                availableRanks = Rank.forDeckSize(if (use52Cards) DeckSize.CARDS_52 else DeckSize.forPlayers(playerCount)),
                 selectedRank = selectedRank,
                 selectedSuit = selectedSuit,
                 onRankChange = { selectedRank = it },
@@ -240,7 +241,9 @@ private fun DurakHelperApp(
                     game = GameFactory.create(
                         config = GameConfig(playerCount = playerCount, deckSize = deckSize, mode = mode),
                         playerIds = (0 until playerCount).map { "Игрок ${it + 1}" },
-                        random = Random.Default
+                        random = Random.Default,
+                        knownHands = if (manuallySelectedCards.isEmpty()) emptyMap()
+                        else mapOf(0 to manuallySelectedCards.toList())
                     )
                 }
             } else GameOverview(requireNotNull(game)) { game = null }
@@ -299,7 +302,7 @@ private fun ScreenCaptureSection(
 
 @Composable
 private fun ManualCardSection(
-    cards: List<Card>, selectedRank: Rank, selectedSuit: Suit,
+    cards: List<Card>, availableRanks: List<Rank>, selectedRank: Rank, selectedSuit: Suit,
     onRankChange: (Rank) -> Unit, onSuitChange: (Suit) -> Unit,
     onAdd: () -> Unit, onRemove: (Card) -> Unit, onClear: () -> Unit
 ) {
@@ -307,7 +310,7 @@ private fun ManualCardSection(
         Text("Если распознавание ошиблось или карта не попала в OCR, добавь её вручную. Повторно добавить одну и ту же карту нельзя.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
         Text("Достоинство", color = Color.White, fontWeight = FontWeight.SemiBold)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Rank.entries.chunked(7).forEach { rowRanks ->
+            availableRanks.chunked(7).forEach { rowRanks ->
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     rowRanks.forEach { rank ->
                         if (rank == selectedRank) Button(onClick = { onRankChange(rank) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) { Text(rank.label) }
@@ -324,7 +327,12 @@ private fun ManualCardSection(
                 else OutlinedButton(onClick = { onSuitChange(suit) }) { Text(label) }
             }
         }
-        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), enabled = Card(selectedRank, selectedSuit) !in cards) { Text("Добавить ${selectedRank.label}${selectedSuit.symbol}") }
+        Button(
+            onClick = onAdd,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = Card(selectedRank, selectedSuit) !in cards && cards.size < 6
+        ) { Text("Добавить ${selectedRank.label}${selectedSuit.symbol}") }
+        Text("Эти карты попадут в руку Игрока 1. Если выбрано меньше шести, остальные карты будут розданы автоматически.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
         Text("Выбранные карты: ${cards.size}", color = Color.White, fontWeight = FontWeight.SemiBold)
         if (cards.isEmpty()) Text("Пока карты не выбраны.", color = Color(0xFF7F8B99), fontSize = 12.sp)
         else {
