@@ -531,11 +531,21 @@ class GameAdvisorTest {
         assertEquals(
             expectedRisk,
             if (knownTargetHand.any {
-                com.durakhelper.ai.rules.CardRules.canBeat(
-                    it, transferCard, requireNotNull(opened.trumpSuit)
-                )
+                CardRules.canBeat(it, transferCard, requireNotNull(opened.trumpSuit))
             }) 1.0 else 0.0
         )
+
+        // With the new defender's full hand known, use their cheapest legal answer.
+        val expectedResponseCost = knownTargetHand
+            .filter { CardRules.canBeat(it, transferCard, requireNotNull(opened.trumpSuit)) }
+            .minOfOrNull { card ->
+                card.rank.strength + if (card.suit == opened.trumpSuit) {
+                    if (opened.drawPile.isNotEmpty()) 20 else 12
+                } else {
+                    0
+                }
+            }?.toDouble() ?: 0.0
+        assertEquals(expectedResponseCost, transfer.expectedResponseCost)
     }
 
 
