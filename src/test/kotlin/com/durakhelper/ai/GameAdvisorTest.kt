@@ -470,4 +470,48 @@ class GameAdvisorTest {
         }
     }
 
+    @Test
+    fun defenseLookaheadSkipsPlayersWhoHaveEmptiedTheirHands() {
+        val initial = newGame(seed = 913, players = 3)
+        val attack = initial.players[initial.attackerIndex].hand.first()
+        val opened = GameEngine.attack(initial, attack)
+        val skippedIndex = opened.nextPlayer(opened.defenderIndex)
+        val skippedCards = opened.players[skippedIndex].hand
+        val players = opened.players.toMutableList()
+        players[skippedIndex] = players[skippedIndex].copy(hand = emptyList())
+        val state = opened.copy(
+            players = players,
+            drawPile = opened.drawPile + skippedCards
+        )
+        val defender = state.defenderIndex
+        val defenseCard = state.players[defender].hand.firstOrNull {
+            com.durakhelper.ai.rules.CardRules.canBeat(
+                it, attack, requireNotNull(state.trumpSuit)
+            )
+        } ?: return
+        val nextActive = state.nextActivePlayer(state.nextPlayer(defender))
+            ?: error("Expected another active player")
+        assertEquals(state.attackerIndex, nextActive)
+
+        val ownHand = state.players[defender].hand
+        val knownCards = buildSet {
+            addAll(ownHand)
+            addAll(state.discardPile)
+            addAll(state.table.flatMap { listOfNotNull(it.attackCard, it.defenseCard) })
+        }
+        val expected = MoveAdvisor.recommendAttacksMultiplayer(
+            hand = ownHand - defenseCard,
+            deckSize = state.config.deckSize,
+            knownCards = knownCards,
+            knownOpponentCards = emptyList(),
+            opponentHandCounts = listOf(state.players[nextActive].hand.size),
+            trumpSuit = requireNotNull(state.trumpSuit)
+        ).maxOf { 1.0 - it.chanceOpponentCanBeat }
+
+        val actual = GameAdvisor.recommend(state).first {
+            it.move.type == MoveType.DEFEND && it.move.card == defenseCard
+        }.followUpPotential
+        assertEquals(expected, actual)
+    }
+
 }

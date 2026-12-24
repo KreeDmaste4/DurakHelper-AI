@@ -133,8 +133,11 @@ object GameAdvisor {
                         resourceCost = strategicCardCost(card, ownHand, state.trumpSuit, state.drawPile.size),
                         explanation = "Защита с расходом одной карты; оценён потенциал оставшейся руки",
                         followUpPotential = run {
-                            val nextAttacker = state.defenderIndex
-                            val nextDefender = (nextAttacker + 1) % state.players.size
+                            // After a successful defense, the defender attacks next.
+                            // Skip players who have already emptied their hands.
+                            val nextDefender = state.nextActivePlayer(
+                                state.nextPlayer(state.defenderIndex)
+                            ) ?: return@run 0.0
                             val knownNextDefenderCards = knownOpponentHands[nextDefender].orEmpty()
                             val nextDefenderHandSize = state.players[nextDefender].hand.size
                             estimateFollowUpPotential(
