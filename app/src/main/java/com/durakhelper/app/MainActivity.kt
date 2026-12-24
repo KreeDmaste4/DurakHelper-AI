@@ -870,7 +870,7 @@ private fun TurnControls(
                         },
                         color = Color(0xFFFFD166), fontSize = 16.sp, fontWeight = FontWeight.Bold
                     )
-                    Text(best.explanation, color = Color(0xFFB9C5D3), fontSize = 12.sp)
+                    Text(best.explanation + " " + best.decisionNote, color = Color(0xFFB9C5D3), fontSize = 12.sp)
                     Text(
                         "Цена хода: ${best.resourceCost} • цена возможного ответа: ${best.expectedResponseCost.toInt()} • потенциал следующей атаки: ${(best.followUpPotential * 100).toInt()}%",
                         color = Color(0xFF9AA7B7), fontSize = 11.sp
@@ -886,7 +886,7 @@ private fun TurnControls(
                             MoveType.PASS -> "Пас"
                         }
                         Text(
-                            recommendation.explanation +
+                            recommendation.explanation + " " + recommendation.decisionNote +
                                 if (move.type == MoveType.ATTACK || move.type == MoveType.THROW_IN || move.type == MoveType.TRANSFER)
                                     " • риск ответа: ${(recommendation.estimatedRisk * 100).toInt()}% (${recommendation.riskBand.label})"
                                 else "",
