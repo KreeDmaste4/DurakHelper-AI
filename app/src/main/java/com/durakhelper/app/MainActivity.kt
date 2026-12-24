@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,12 +47,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.durakhelper.ai.model.Card
 import com.durakhelper.ai.model.DeckSize
 import com.durakhelper.ai.model.GameConfig
 import com.durakhelper.ai.model.GameFactory
 import com.durakhelper.ai.model.GameMode
 import com.durakhelper.ai.model.GameState
 import com.durakhelper.ai.model.RoundPhase
+import com.durakhelper.ai.model.Rank
+import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.vision.OcrCardParser
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -204,6 +208,9 @@ private fun DurakHelperApp(
     var mode by remember { mutableStateOf(GameMode.BOTH) }
     var use52Cards by remember { mutableStateOf(false) }
     var game by remember { mutableStateOf<GameState?>(null) }
+    val manuallySelectedCards = remember { mutableStateListOf<Card>() }
+    var selectedRank by remember { mutableStateOf(Rank.ACE) }
+    var selectedSuit by remember { mutableStateOf(Suit.SPADES) }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF10151D)) {
         Column(
@@ -213,6 +220,16 @@ private fun DurakHelperApp(
             Text("DURAK HELPER AI", color = Color(0xFFF5F7FA), fontSize = 25.sp, fontWeight = FontWeight.Bold)
             Text("Помощник для анализа игры в дурака", color = Color(0xFF9AA7B7), fontSize = 14.sp)
             ScreenCaptureSection(latestFrame, captureActive, recognizedText, recognizedCards, ocrStatus, onStartCapture, onStopCapture)
+            ManualCardSection(
+                cards = manuallySelectedCards,
+                selectedRank = selectedRank,
+                selectedSuit = selectedSuit,
+                onRankChange = { selectedRank = it },
+                onSuitChange = { selectedSuit = it },
+                onAdd = { val card = Card(selectedRank, selectedSuit); if (card !in manuallySelectedCards) manuallySelectedCards.add(card) },
+                onRemove = { manuallySelectedCards.remove(it) },
+                onClear = { manuallySelectedCards.clear() }
+            )
 
             if (game == null) {
                 SetupSection(
@@ -277,6 +294,48 @@ private fun ScreenCaptureSection(
             "Распознавание карт пока экспериментальное: карта показывается только если OCR одновременно прочитал её значение и символ масти.",
             color = Color(0xFF9AA7B7), fontSize = 12.sp
         )
+    }
+}
+
+@Composable
+private fun ManualCardSection(
+    cards: List<Card>, selectedRank: Rank, selectedSuit: Suit,
+    onRankChange: (Rank) -> Unit, onSuitChange: (Suit) -> Unit,
+    onAdd: () -> Unit, onRemove: (Card) -> Unit, onClear: () -> Unit
+) {
+    SectionCard("Ручной выбор карт") {
+        Text("Если распознавание ошиблось или карта не попала в OCR, добавь её вручную. Повторно добавить одну и ту же карту нельзя.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
+        Text("Достоинство", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Rank.entries.chunked(7).forEach { rowRanks ->
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    rowRanks.forEach { rank ->
+                        if (rank == selectedRank) Button(onClick = { onRankChange(rank) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) { Text(rank.label) }
+                        else OutlinedButton(onClick = { onRankChange(rank) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) { Text(rank.label) }
+                    }
+                }
+            }
+        }
+        Text("Масть", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Suit.entries.forEach { suit ->
+                val label = "${suit.symbol} ${suit.displayName}"
+                if (suit == selectedSuit) Button(onClick = { onSuitChange(suit) }) { Text(label) }
+                else OutlinedButton(onClick = { onSuitChange(suit) }) { Text(label) }
+            }
+        }
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), enabled = Card(selectedRank, selectedSuit) !in cards) { Text("Добавить ${selectedRank.label}${selectedSuit.symbol}") }
+        Text("Выбранные карты: ${cards.size}", color = Color.White, fontWeight = FontWeight.SemiBold)
+        if (cards.isEmpty()) Text("Пока карты не выбраны.", color = Color(0xFF7F8B99), fontSize = 12.sp)
+        else {
+            cards.forEach { card ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(card.toString(), color = Color(0xFFFFD166), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OutlinedButton(onClick = { onRemove(card) }) { Text("Убрать") }
+                }
+            }
+            OutlinedButton(onClick = onClear, modifier = Modifier.fillMaxWidth()) { Text("Очистить список") }
+        }
     }
 }
 
