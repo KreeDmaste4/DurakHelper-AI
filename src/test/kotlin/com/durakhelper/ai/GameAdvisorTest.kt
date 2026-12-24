@@ -389,6 +389,20 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun rejectsKnownOpponentCardThatIsNotInThatPlayersHand() {
+        val state = newGame(seed = 408)
+        val defender = state.defenderIndex
+        val foreignCard = state.players[state.attackerIndex].hand.first()
+
+        assertFailsWith<IllegalArgumentException> {
+            GameAdvisor.recommend(
+                state,
+                knownOpponentHands = mapOf(defender to listOf(foreignCard))
+            )
+        }
+    }
+
+    @Test
     fun rejectsVisibleTableCardListedAsKnownOpponentCard() {
         val initial = newGame()
         val attack = initial.players[initial.attackerIndex].hand.first()
