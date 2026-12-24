@@ -44,6 +44,11 @@ object OpponentKnowledgeAnalysis {
         require(knownHands.keys.all { it in opponentHandSizes.indices }) {
             "Known hands must reference valid opponent positions"
         }
+        knownHands.forEach { (opponentIndex, cards) ->
+            require(cards.size <= opponentHandSizes[opponentIndex]) {
+                "Known cards cannot exceed opponent $opponentIndex hand size"
+            }
+        }
         val knownCards = knownHands.values.flatten()
         require(knownCards.size == knownCards.toSet().size) {
             "A known card cannot belong to more than one opponent"

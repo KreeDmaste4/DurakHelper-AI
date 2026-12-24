@@ -131,4 +131,43 @@ class OpponentKnowledgeAnalysisTest {
         }
     }
 
+
+    @Test
+    fun rejectsKnownCardsBeyondAnIndividualOpponentsHandSize() {
+        assertFailsWith<IllegalArgumentException> {
+            OpponentKnowledgeAnalysis.analyzeAll(
+                opponentHandSizes = listOf(1, 5),
+                knownHands = mapOf(
+                    0 to listOf(
+                        Card(Rank.ACE, Suit.SPADES),
+                        Card(Rank.KING, Suit.SPADES)
+                    )
+                ),
+                trumpSuit = Suit.SPADES
+            )
+        }
+    }
+
+    @Test
+    fun rejectsUnknownOpponentPositions() {
+        assertFailsWith<IllegalArgumentException> {
+            OpponentKnowledgeAnalysis.analyzeAll(
+                opponentHandSizes = listOf(3),
+                knownHands = mapOf(1 to listOf(Card(Rank.ACE, Suit.SPADES))),
+                trumpSuit = Suit.SPADES
+            )
+        }
+    }
+
+    @Test
+    fun rejectsNegativeOpponentHandSizes() {
+        assertFailsWith<IllegalArgumentException> {
+            OpponentKnowledgeAnalysis.analyzeAll(
+                opponentHandSizes = listOf(3, -1),
+                knownHands = emptyMap(),
+                trumpSuit = Suit.SPADES
+            )
+        }
+    }
+
 }
