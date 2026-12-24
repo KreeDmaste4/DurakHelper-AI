@@ -130,8 +130,10 @@ object GameAdvisor {
                     MoveRecommendation(
                         move = move,
                         estimatedRisk = 0.0,
-                        resourceCost = strategicCardCost(card, ownHand, state.trumpSuit, state.drawPile.size),
-                        explanation = "Защита с расходом одной карты; оценён потенциал оставшейся руки",
+                        resourceCost = strategicCardCost(
+                            card, ownHand, state.trumpSuit, state.drawPile.size
+                        ) + uncoveredDefensePenalty(state, card),
+                        explanation = "Защита с учётом сохранения карт для остальных атак на столе",
                         followUpPotential = run {
                             // After a successful defense, the defender attacks next.
                             // Skip players who have already emptied their hands.
@@ -210,6 +212,46 @@ object GameAdvisor {
         )
     }
 
+
+    /**
+     * Penalizes a defense that spends a card needed to cover another attack already
+     * on the table. A maximum matching avoids counting one remaining card as a
+     * solution for multiple attacks.
+     */
+    private fun uncoveredDefensePenalty(state: GameState, usedCard: Card): Int {
+        val remainingAttacks = state.table
+            .filter { it.defenseCard == null }
+            .drop(1)
+            .map { it.attackCard }
+        if (remainingAttacks.isEmpty()) return 0
+
+        val remainingHand = state.players[state.currentPlayerIndex].hand - usedCard
+        val assignedAttackByCard = mutableMapOf<Int, Int>()
+
+        fun assign(attackIndex: Int, visitedCards: MutableSet<Int>): Boolean {
+            for (cardIndex in remainingHand.indices) {
+                if (!CardRules.canBeat(
+                        remainingHand[cardIndex],
+                        remainingAttacks[attackIndex],
+                        requireNotNull(state.trumpSuit)
+                    )
+                ) continue
+                if (!visitedCards.add(cardIndex)) continue
+
+                val previousAttack = assignedAttackByCard[cardIndex]
+                if (previousAttack == null || assign(previousAttack, visitedCards)) {
+                    assignedAttackByCard[cardIndex] = attackIndex
+                    return true
+                }
+            }
+            return false
+        }
+
+        val coveredCount = remainingAttacks.indices.count {
+            assign(it, mutableSetOf())
+        }
+        return (remainingAttacks.size - coveredCount) * 25
+    }
 
     /**
      * Estimates the strongest safe follow-up attack left in our hand.
