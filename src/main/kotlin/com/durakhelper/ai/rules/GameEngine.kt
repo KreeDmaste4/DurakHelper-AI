@@ -46,11 +46,26 @@ object GameEngine {
         updatedTable[targetIndex] = updatedTable[targetIndex].copy(defenseCard = card)
         val allCovered = updatedTable.all { it.defenseCard != null }
 
+        if (!allCovered) {
+            return state.copy(
+                players = players,
+                table = updatedTable,
+                currentPlayerIndex = defender,
+                phase = RoundPhase.DEFENSE
+            )
+        }
+
+        val nextThrowInPlayer = findNextThrowInPlayer(
+            state = state.copy(players = players, table = updatedTable),
+            startIndex = state.throwInCursorIndex,
+            passedPlayers = state.passedThrowInPlayers
+        )
         return state.copy(
             players = players,
             table = updatedTable,
-            currentPlayerIndex = if (allCovered) state.throwInCursorIndex else defender,
-            phase = if (allCovered) RoundPhase.THROW_IN else RoundPhase.DEFENSE
+            currentPlayerIndex = nextThrowInPlayer ?: defender,
+            throwInCursorIndex = nextThrowInPlayer ?: state.throwInCursorIndex,
+            phase = if (nextThrowInPlayer == null) RoundPhase.ROUND_FINISHED else RoundPhase.THROW_IN
         )
     }
 
@@ -88,7 +103,11 @@ object GameEngine {
         require(playerIndex !in state.passedThrowInPlayers) { "This player has already passed" }
 
         val passed = state.passedThrowInPlayers + playerIndex
-        val next = state.throwInOrder().firstOrNull { it !in passed }
+        val next = findNextThrowInPlayer(
+            state = state,
+            startIndex = state.nextPlayer(playerIndex),
+            passedPlayers = passed
+        )
         return if (next == null) {
             state.copy(
                 passedThrowInPlayers = passed,
@@ -193,6 +212,28 @@ object GameEngine {
             loserIndex = null,
             phase = RoundPhase.ATTACK
         )
+    }
+
+    /**
+     * Finds the next throw-in player clockwise, skipping the defender, players who passed,
+     * and players who have already emptied their hands.
+     */
+    private fun findNextThrowInPlayer(
+        state: GameState,
+        startIndex: Int,
+        passedPlayers: Set<Int>
+    ): Int? {
+        var index = startIndex
+        repeat(state.playerCount) {
+            if (index != state.defenderIndex &&
+                index !in passedPlayers &&
+                state.players[index].hand.isNotEmpty()
+            ) {
+                return index
+            }
+            index = state.nextPlayer(index)
+        }
+        return null
     }
 
     /** Transfers the attack to the next clockwise player. */

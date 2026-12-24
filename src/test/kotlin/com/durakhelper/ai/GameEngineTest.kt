@@ -48,7 +48,7 @@ class GameEngineTest {
         val after = GameEngine.defend(defenderState, defense)
         assertEquals(defense, after.table.single().defenseCard)
         assertEquals(RoundPhase.THROW_IN, after.phase)
-        assertEquals(after.attackerIndex, after.currentPlayerIndex)
+        assertEquals(2, after.currentPlayerIndex)
         assertFalse(defense in after.players[1].hand)
     }
 
@@ -138,8 +138,7 @@ class GameEngineTest {
                 else -> p
             }
         })
-        val covered = GameEngine.defend(prepared, defenderHand.first())
-        return GameEngine.passThrowIn(covered)
+        return GameEngine.defend(prepared, defenderHand.first())
     }
 
     @Test fun throwInRequiresMatchingRankAndThenDefenderMustRespond() {
@@ -184,7 +183,11 @@ class GameEngineTest {
     @Test fun passingAdvancesClockwiseAndAllPassesFinishRound() {
         val opened = GameEngine.attack(state(), Card(Rank.NINE, Suit.HEARTS))
         val prepared = opened.copy(players = opened.players.mapIndexed { i, p ->
-            if (i == 1) p.copy(hand = listOf(Card(Rank.TEN, Suit.HEARTS))) else p
+            when (i) {
+                0 -> p.copy(hand = listOf(Card(Rank.JACK, Suit.CLUBS)))
+                1 -> p.copy(hand = listOf(Card(Rank.TEN, Suit.HEARTS)))
+                else -> p
+            }
         })
         val covered = GameEngine.defend(prepared, Card(Rank.TEN, Suit.HEARTS))
         val afterFirstPass = GameEngine.passThrowIn(covered)
