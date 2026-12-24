@@ -155,6 +155,7 @@ object GameEngine {
                 drawPile = remainingDrawPile,
                 discardPile = state.discardPile + completedCards,
                 table = emptyList(),
+                roundWasTaken = false,
                 phase = RoundPhase.GAME_FINISHED,
                 loserIndex = remainingPlayers.singleOrNull()
             )
