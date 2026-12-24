@@ -14,7 +14,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,12 +52,23 @@ import com.durakhelper.ai.model.GameFactory
 import com.durakhelper.ai.model.GameMode
 import com.durakhelper.ai.model.GameState
 import com.durakhelper.ai.model.RoundPhase
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
     private var latestFrame by mutableStateOf<Bitmap?>(null)
     private var captureActive by mutableStateOf(false)
+    private var recognizedText by mutableStateOf<List<String>>(emptyList())
+    private var ocrStatus by mutableStateOf("Ожидание кадра")
     private var receiverRegistered = false
+    private val recognitionInProgress = AtomicBoolean(false)
+    private var lastRecognitionAt = 0L
+    private val textRecognizer by lazy {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -68,12 +78,10 @@ class MainActivity : ComponentActivity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
-            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
             captureActive = true
+            ocrStatus = "Захват запущен, ожидаю изображение"
         }
     }
 
@@ -83,12 +91,47 @@ class MainActivity : ComponentActivity() {
                 ScreenCaptureService.ACTION_FRAME -> {
                     val path = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_PATH)
                     if (path != null) {
-                        BitmapFactory.decodeFile(path)?.let { latestFrame = it }
+                        BitmapFactory.decodeFile(path)?.let { bitmap ->
+                            latestFrame = bitmap
+                            recognizeFrame(bitmap)
+                        }
                     }
                 }
-                ScreenCaptureService.ACTION_STOPPED -> captureActive = false
+                ScreenCaptureService.ACTION_STOPPED -> {
+                    captureActive = false
+                    ocrStatus = "Захват остановлен"
+                }
             }
         }
+    }
+
+    private fun recognizeFrame(bitmap: Bitmap) {
+        val now = System.currentTimeMillis()
+        if (now - lastRecognitionAt < 1500L || !recognitionInProgress.compareAndSet(false, true)) return
+        lastRecognitionAt = now
+        ocrStatus = "Анализирую текст на кадре…"
+        val input = InputImage.fromBitmap(bitmap, 0)
+        textRecognizer.process(input)
+            .addOnSuccessListener { result ->
+                recognizedText = result.textBlocks.flatMap { block ->
+                    block.lines.map { line ->
+                        val bounds = line.boundingBox
+                        if (bounds == null) line.text
+                        else "${line.text}  [x:${bounds.left}, y:${bounds.top}]"
+                    }
+                }.take(30)
+                ocrStatus = if (recognizedText.isEmpty()) {
+                    "Текст не найден. Попробуй другой игровой экран."
+                } else {
+                    "Найдено текстовых фрагментов: ${recognizedText.size}"
+                }
+            }
+            .addOnFailureListener { error ->
+                ocrStatus = "Ошибка распознавания: ${error.localizedMessage ?: "неизвестно"}"
+            }
+            .addOnCompleteListener {
+                recognitionInProgress.set(false)
+            }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,6 +141,8 @@ class MainActivity : ComponentActivity() {
                 DurakHelperApp(
                     latestFrame = latestFrame,
                     captureActive = captureActive,
+                    recognizedText = recognizedText,
+                    ocrStatus = ocrStatus,
                     onStartCapture = {
                         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                         captureLauncher.launch(manager.createScreenCaptureIntent())
@@ -118,9 +163,8 @@ class MainActivity : ComponentActivity() {
                 addAction(ScreenCaptureService.ACTION_FRAME)
                 addAction(ScreenCaptureService.ACTION_STOPPED)
             }
-            if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            else {
                 @Suppress("DEPRECATION")
                 registerReceiver(frameReceiver, filter)
             }
@@ -135,12 +179,19 @@ class MainActivity : ComponentActivity() {
         }
         super.onStop()
     }
+
+    override fun onDestroy() {
+        textRecognizer.close()
+        super.onDestroy()
+    }
 }
 
 @Composable
 private fun DurakHelperApp(
     latestFrame: Bitmap?,
     captureActive: Boolean,
+    recognizedText: List<String>,
+    ocrStatus: String,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit
 ) {
@@ -149,64 +200,28 @@ private fun DurakHelperApp(
     var use52Cards by remember { mutableStateOf(false) }
     var game by remember { mutableStateOf<GameState?>(null) }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF10151D)
-    ) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10151D)) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Text(
-                text = "DURAK HELPER AI",
-                color = Color(0xFFF5F7FA),
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Помощник для анализа игры в дурака",
-                color = Color(0xFF9AA7B7),
-                fontSize = 14.sp
-            )
-
-            ScreenCaptureSection(
-                latestFrame = latestFrame,
-                captureActive = captureActive,
-                onStartCapture = onStartCapture,
-                onStopCapture = onStopCapture
-            )
+            Text("DURAK HELPER AI", color = Color(0xFFF5F7FA), fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text("Помощник для анализа игры в дурака", color = Color(0xFF9AA7B7), fontSize = 14.sp)
+            ScreenCaptureSection(latestFrame, captureActive, recognizedText, ocrStatus, onStartCapture, onStopCapture)
 
             if (game == null) {
                 SetupSection(
-                    playerCount = playerCount,
-                    onPlayerCountChange = { playerCount = it },
-                    mode = mode,
-                    onModeChange = { mode = it },
-                    use52Cards = use52Cards,
-                    onDeckChange = { use52Cards = it },
-                    onStart = {
-                        val deckSize = if (use52Cards) DeckSize.CARDS_52
-                            else DeckSize.forPlayers(playerCount)
-                        game = GameFactory.create(
-                            config = GameConfig(
-                                playerCount = playerCount,
-                                deckSize = deckSize,
-                                mode = mode
-                            ),
-                            playerIds = (0 until playerCount).map { "Игрок ${it + 1}" },
-                            random = Random.Default
-                        )
-                    }
-                )
-            } else {
-                GameOverview(
-                    game = requireNotNull(game),
-                    onNewGame = { game = null }
-                )
-            }
+                    playerCount, { playerCount = it }, mode, { mode = it },
+                    use52Cards, { use52Cards = it }
+                ) {
+                    val deckSize = if (use52Cards) DeckSize.CARDS_52 else DeckSize.forPlayers(playerCount)
+                    game = GameFactory.create(
+                        config = GameConfig(playerCount = playerCount, deckSize = deckSize, mode = mode),
+                        playerIds = (0 until playerCount).map { "Игрок ${it + 1}" },
+                        random = Random.Default
+                    )
+                }
+            } else GameOverview(requireNotNull(game)) { game = null }
         }
     }
 }
@@ -215,39 +230,41 @@ private fun DurakHelperApp(
 private fun ScreenCaptureSection(
     latestFrame: Bitmap?,
     captureActive: Boolean,
+    recognizedText: List<String>,
+    ocrStatus: String,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit
 ) {
-    SectionCard(title = "Захват игрового экрана") {
+    SectionCard("Захват и анализ экрана") {
         Text(
-            if (captureActive) "Захват включён. Кадр обновляется автоматически."
-            else "Разреши Android показать экран игры, чтобы приложение могло получать кадры.",
-            color = Color(0xFFB9C5D3),
-            fontSize = 13.sp
+            if (captureActive) "Захват включён. Кадры поступают автоматически."
+            else "Разреши Android захватить игровой экран.",
+            color = Color(0xFFB9C5D3), fontSize = 13.sp
         )
         if (captureActive) {
-            OutlinedButton(onClick = onStopCapture, modifier = Modifier.fillMaxWidth()) {
-                Text("Остановить захват")
-            }
+            OutlinedButton(onClick = onStopCapture, modifier = Modifier.fillMaxWidth()) { Text("Остановить захват") }
         } else {
-            Button(onClick = onStartCapture, modifier = Modifier.fillMaxWidth()) {
-                Text("Разрешить захват экрана")
-            }
+            Button(onClick = onStartCapture, modifier = Modifier.fillMaxWidth()) { Text("Разрешить захват экрана") }
         }
+        Text(ocrStatus, color = Color(0xFF71D6A0), fontWeight = FontWeight.SemiBold)
         if (latestFrame != null) {
-            Text("Последний полученный кадр", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Image(
-                bitmap = latestFrame.asImageBitmap(),
-                contentDescription = "Последний кадр захваченного экрана",
-                modifier = Modifier.fillMaxWidth()
-            )
+            Text("Последний кадр", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Image(latestFrame.asImageBitmap(), "Последний кадр захваченного экрана", Modifier.fillMaxWidth())
         } else {
-            Text(
-                "Здесь появится изображение после подтверждения системного окна Android.",
-                color = Color(0xFF7F8B99),
-                fontSize = 12.sp
-            )
+            Text("Здесь появится изображение игрового экрана.", color = Color(0xFF7F8B99), fontSize = 12.sp)
         }
+        Text("Распознанный текст", color = Color.White, fontWeight = FontWeight.SemiBold)
+        if (recognizedText.isEmpty()) {
+            Text("Пока ничего не найдено.", color = Color(0xFF7F8B99), fontSize = 12.sp)
+        } else {
+            recognizedText.forEach { line ->
+                Text("• $line", color = Color(0xFFDCE3EC), fontSize = 13.sp)
+            }
+        }
+        Text(
+            "Это первый слой распознавания: он находит текст и его координаты, но пока не определяет масти и значения карт.",
+            color = Color(0xFF9AA7B7), fontSize = 12.sp
+        )
     }
 }
 
@@ -261,113 +278,67 @@ private fun SetupSection(
     onDeckChange: (Boolean) -> Unit,
     onStart: () -> Unit
 ) {
-    SectionCard(title = "Новая игра") {
+    SectionCard("Новая игра") {
         Text("Количество игроков", color = Color.White, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (2..6).forEach { count ->
-                if (playerCount == count) {
-                    Button(onClick = { onPlayerCountChange(count) }) { Text("$count") }
-                } else {
-                    OutlinedButton(onClick = { onPlayerCountChange(count) }) { Text("$count") }
-                }
+                if (playerCount == count) Button(onClick = { onPlayerCountChange(count) }) { Text("$count") }
+                else OutlinedButton(onClick = { onPlayerCountChange(count) }) { Text("$count") }
             }
         }
-
         Spacer(Modifier.height(4.dp))
         Text("Режим игры", color = Color.White, fontWeight = FontWeight.SemiBold)
-        listOf(
-            GameMode.BOTH to "Оба режима",
-            GameMode.PODKIDNOY to "Подкидной",
-            GameMode.PEREVODNOY to "Переводной"
-        ).forEach { (value, label) ->
-            if (mode == value) {
-                Button(onClick = { onModeChange(value) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(label)
-                }
-            } else {
-                OutlinedButton(onClick = { onModeChange(value) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(label)
-                }
+        listOf(GameMode.BOTH to "Оба режима", GameMode.PODKIDNOY to "Подкидной", GameMode.PEREVODNOY to "Переводной")
+            .forEach { (value, label) ->
+                if (mode == value) Button(onClick = { onModeChange(value) }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                else OutlinedButton(onClick = { onModeChange(value) }, modifier = Modifier.fillMaxWidth()) { Text(label) }
             }
-        }
-
         Spacer(Modifier.height(4.dp))
         Text("Колода", color = Color.White, fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!use52Cards) {
-                Button(onClick = { onDeckChange(false) }) { Text("Авто: ${DeckSize.forPlayers(playerCount).cardCount}") }
-            } else {
-                OutlinedButton(onClick = { onDeckChange(false) }) { Text("Авто: ${DeckSize.forPlayers(playerCount).cardCount}") }
-            }
+            if (!use52Cards) Button(onClick = { onDeckChange(false) }) { Text("Авто: ${DeckSize.forPlayers(playerCount).cardCount}") }
+            else OutlinedButton(onClick = { onDeckChange(false) }) { Text("Авто: ${DeckSize.forPlayers(playerCount).cardCount}") }
             Spacer(Modifier.width(8.dp))
-            if (use52Cards) {
-                Button(onClick = { onDeckChange(true) }) { Text("52 карты") }
-            } else {
-                OutlinedButton(onClick = { onDeckChange(true) }) { Text("52 карты") }
-            }
+            if (use52Cards) Button(onClick = { onDeckChange(true) }) { Text("52 карты") }
+            else OutlinedButton(onClick = { onDeckChange(true) }) { Text("52 карты") }
         }
-        Text(
-            "Каждому игроку раздаётся по 6 карт. Козырная карта входит в колоду.",
-            color = Color(0xFF9AA7B7),
-            fontSize = 12.sp
-        )
-
-        Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
-            Text("Начать игру")
-        }
+        Text("Каждому игроку раздаётся по 6 карт. Козырная карта входит в колоду.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
+        Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Начать игру") }
     }
 }
 
 @Composable
 private fun GameOverview(game: GameState, onNewGame: () -> Unit) {
-    SectionCard(title = "Стол") {
-        Text(
-            "Козырь: ${game.trumpSuit?.symbol ?: "—"}",
-            color = Color(0xFFFFD166),
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
+    SectionCard("Стол") {
+        Text("Козырь: ${game.trumpSuit?.symbol ?: "—"}", color = Color(0xFFFFD166), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Карт в колоде: ${game.drawPile.size}", color = Color.White)
         Text("Атакующий: ${game.players[game.attackerIndex].id}", color = Color(0xFFFF7777))
         Text("Защищающийся: ${game.players[game.defenderIndex].id}", color = Color(0xFF71D6A0))
         Text("Фаза: ${phaseLabel(game.phase)}", color = Color.White)
-
         Spacer(Modifier.height(6.dp))
         Text("Игроки", color = Color.White, fontWeight = FontWeight.SemiBold)
         game.players.forEachIndexed { index, player ->
             Text(
                 "${player.id}: ${player.hand.size} карт" +
-                    if (index == game.attackerIndex) " • атака" else
-                        if (index == game.defenderIndex) " • защита" else "",
+                    if (index == game.attackerIndex) " • атака" else if (index == game.defenderIndex) " • защита" else "",
                 color = Color(0xFFDCE3EC)
             )
         }
-
         Spacer(Modifier.height(6.dp))
         Text("Ваши карты", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text(
-            game.players[game.currentPlayerIndex].hand.joinToString("   "),
-            color = Color(0xFFFFD166),
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
-        OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) {
-            Text("Новая игра")
-        }
+        Text(game.players[game.currentPlayerIndex].hand.joinToString("   "), color = Color(0xFFFFD166), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) { Text("Новая игра") }
     }
 }
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2430))
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             content()
         }
