@@ -11,6 +11,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.Gravity
@@ -35,6 +37,13 @@ class OverlayService : Service() {
     private lateinit var body: TextView
     private lateinit var params: WindowManager.LayoutParams
     private var attached = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val refreshTask = object : Runnable {
+        override fun run() {
+            if (attached && panel.visibility == View.VISIBLE) refreshPanel()
+            if (attached) mainHandler.postDelayed(this, 2000L)
+        }
+    }
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -116,6 +125,17 @@ class OverlayService : Service() {
         }, LinearLayout.LayoutParams(dp(44), dp(40)))
         panel.addView(header)
 
+        val analysisControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        analysisControls.addView(Button(this).apply {
+            text = "СТАРТ"
+            setOnClickListener { setAnalysisEnabled(true) }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
+        analysisControls.addView(Button(this).apply {
+            text = "ПАУЗА"
+            setOnClickListener { setAnalysisEnabled(false) }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(6) })
+        panel.addView(analysisControls)
+
         body = TextView(this).apply {
             textSize = 13f
             setTextColor(Color.rgb(224, 230, 239))
@@ -150,6 +170,7 @@ class OverlayService : Service() {
         }
         windowManager.addView(root, params)
         attached = true
+        mainHandler.postDelayed(refreshTask, 2000L)
     }
 
     private fun expand() {
@@ -233,7 +254,27 @@ class OverlayService : Service() {
                     .append(" • риск ").append((item.estimatedRisk * 100).toInt()).append("%\n")
             }
         }
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val analysisEnabled = prefs.getBoolean(KEY_ANALYSIS_ENABLED, false)
+        val analysisStatus = prefs.getString(KEY_ANALYSIS_STATUS, "Ожидает запуска") ?: "Ожидает запуска"
+        text.insert(0, if (analysisEnabled) "АНАЛИЗ: $analysisStatus\n\n" else "АНАЛИЗ НА ПАУЗЕ • захват может продолжаться\n\n")
         body.text = text.toString()
+    }
+
+    private fun setAnalysisEnabled(enabled: Boolean) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val captureActive = prefs.getBoolean(ScreenCaptureService.PREF_CAPTURE_ACTIVE, false)
+        if (enabled && !captureActive) {
+            if (::body.isInitialized) body.text = "Сначала включи захват экрана в приложении. Затем нажми СТАРТ."
+            return
+        }
+        prefs.edit()
+            .putBoolean(KEY_ANALYSIS_ENABLED, enabled)
+            .putInt(KEY_FRAMES_SCANNED, 0)
+            .putString(KEY_ANALYSIS_STATUS, if (enabled) "Первичное сканирование…" else "Пауза")
+            .apply()
+        sendBroadcast(Intent(ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
+        refreshPanel()
     }
 
     private fun moveLabel(item: MoveRecommendation): String = when (item.move.type) {
@@ -286,6 +327,7 @@ class OverlayService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(refreshTask)
         if (attached) {
             runCatching { windowManager.removeView(root) }
             attached = false
@@ -294,6 +336,11 @@ class OverlayService : Service() {
     }
 
     companion object {
+        const val ACTION_ANALYSIS_STATE_CHANGED = "com.durakhelper.app.ANALYSIS_STATE_CHANGED"
+        const val PREFS_NAME = "durak_analysis"
+        const val KEY_ANALYSIS_ENABLED = "analysis_enabled"
+        const val KEY_FRAMES_SCANNED = "frames_scanned"
+        const val KEY_ANALYSIS_STATUS = "analysis_status"
         private const val NOTIFICATION_ID = 73
     }
 }

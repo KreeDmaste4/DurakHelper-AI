@@ -90,6 +90,9 @@ class MainActivity : ComponentActivity() {
     private var receiverRegistered = false
     private val recognitionInProgress = AtomicBoolean(false)
     private var lastRecognitionAt = 0L
+    private var analysisFramesSeen = 0
+    private var analysisRunning = false
+    private val analysisPrefs by lazy { getSharedPreferences(OverlayService.PREFS_NAME, Context.MODE_PRIVATE) }
     private val textRecognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
@@ -117,13 +120,22 @@ class MainActivity : ComponentActivity() {
                     if (path != null) {
                         BitmapFactory.decodeFile(path)?.let { bitmap ->
                             latestFrame = bitmap
-                            recognizeFrame(bitmap)
+                            if (analysisRunning && analysisPrefs.getBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)) recognizeFrame(bitmap)
                         }
                     }
                 }
                 ScreenCaptureService.ACTION_STOPPED -> {
                     captureActive = false
+                    analysisRunning = false
+                    analysisFramesSeen = 0
                     ocrStatus = "Захват остановлен"
+                }
+                OverlayService.ACTION_ANALYSIS_STATE_CHANGED -> {
+                    analysisRunning = analysisPrefs.getBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)
+                    analysisFramesSeen = 0
+                    recognizedCards = emptyList()
+                    recognizedText = emptyList()
+                    ocrStatus = if (analysisRunning) "Подготовка анализа: ожидаю игровые кадры…" else "Анализ на паузе. Захват экрана продолжает работать."
                 }
             }
         }
@@ -133,7 +145,7 @@ class MainActivity : ComponentActivity() {
         val now = System.currentTimeMillis()
         if (now - lastRecognitionAt < 1500L || !recognitionInProgress.compareAndSet(false, true)) return
         lastRecognitionAt = now
-        ocrStatus = "Анализирую текст на кадре…"
+        ocrStatus = if (analysisFramesSeen < 3) "Первичное сканирование игрового стола…" else "Обновляю состояние игры…"
         val input = InputImage.fromBitmap(bitmap, 0)
         textRecognizer.process(input)
             .addOnSuccessListener { result ->
@@ -145,10 +157,15 @@ class MainActivity : ComponentActivity() {
                         else "${line.text}  [x:${bounds.left}, y:${bounds.top}]"
                     }
                 }.take(30)
-                ocrStatus = if (recognizedText.isEmpty()) {
-                    "Текст не найден. Попробуй другой игровой экран."
-                } else {
-                    "Найдено текстовых фрагментов: ${recognizedText.size}"
+                analysisFramesSeen += 1
+                analysisPrefs.edit()
+                    .putInt(OverlayService.KEY_FRAMES_SCANNED, analysisFramesSeen)
+                    .putString(OverlayService.KEY_ANALYSIS_STATUS, if (analysisFramesSeen < 3) "Первичное сканирование: ${analysisFramesSeen}/3" else "Анализ активен • кадров проверено: ${analysisFramesSeen}")
+                    .apply()
+                ocrStatus = when {
+                    analysisFramesSeen < 3 -> "Первичное сканирование: кадр ${analysisFramesSeen}/3"
+                    recognizedText.isEmpty() -> "Анализ активен. Текст на текущем кадре не найден."
+                    else -> "Анализ активен. Найдено текстовых фрагментов: ${recognizedText.size}"
                 }
             }
             .addOnFailureListener { error ->
@@ -161,6 +178,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val filter = IntentFilter().apply {
+            addAction(ScreenCaptureService.ACTION_FRAME)
+            addAction(ScreenCaptureService.ACTION_STOPPED)
+            addAction(OverlayService.ACTION_ANALYSIS_STATE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(frameReceiver, filter)
+        }
+        receiverRegistered = true
+        analysisRunning = analysisPrefs.getBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)
         setContent {
             MaterialTheme {
                 DurakHelperApp(
@@ -178,6 +207,8 @@ class MainActivity : ComponentActivity() {
                         captureLauncher.launch(manager.createScreenCaptureIntent())
                     },
                     onStopCapture = {
+                        analysisPrefs.edit().putBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false).apply()
+                        analysisRunning = false
                         stopService(Intent(this, ScreenCaptureService::class.java))
                         captureActive = false
                     }
@@ -186,31 +217,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        if (!receiverRegistered) {
-            val filter = IntentFilter().apply {
-                addAction(ScreenCaptureService.ACTION_FRAME)
-                addAction(ScreenCaptureService.ACTION_STOPPED)
-            }
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else {
-                @Suppress("DEPRECATION")
-                registerReceiver(frameReceiver, filter)
-            }
-            receiverRegistered = true
-        }
-    }
-
-    override fun onStop() {
+    override fun onDestroy() {
         if (receiverRegistered) {
             unregisterReceiver(frameReceiver)
             receiverRegistered = false
         }
-        super.onStop()
-    }
-
-    override fun onDestroy() {
         textRecognizer.close()
         super.onDestroy()
     }
@@ -323,8 +334,8 @@ private fun ScreenCaptureSection(
 ) {
     SectionCard("Захват и анализ экрана") {
         Text(
-            if (captureActive) "Захват включён. Кадры поступают автоматически."
-            else "Разреши Android захватить игровой экран.",
+            if (captureActive) "Захват включён. Анализ пока не запускается сам — нажми СТАРТ в плавающей панели."
+            else "Сначала разреши Android захватить игровой экран. Анализ запускается отдельно из боковой панели.",
             color = Color(0xFFB9C5D3), fontSize = 13.sp
         )
         if (captureActive) {

@@ -46,6 +46,13 @@ class ScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
 
+        getSharedPreferences(OverlayService.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(PREF_CAPTURE_ACTIVE, true)
+            .putBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)
+            .putInt(OverlayService.KEY_FRAMES_SCANNED, 0)
+            .putString(OverlayService.KEY_ANALYSIS_STATUS, "Захват включён • нажми СТАРТ")
+            .apply()
+        sendBroadcast(Intent(OverlayService.ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
         createNotificationChannel()
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -177,6 +184,12 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences(OverlayService.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(PREF_CAPTURE_ACTIVE, false)
+            .putBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)
+            .putString(OverlayService.KEY_ANALYSIS_STATUS, "Захват остановлен")
+            .apply()
+        sendBroadcast(Intent(OverlayService.ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
         virtualDisplay?.release()
         imageReader?.close()
         mediaProjection?.stop()
@@ -191,6 +204,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_FRAME_PATH = "frame_path"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
+        const val PREF_CAPTURE_ACTIVE = "capture_active"
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 42
     }
