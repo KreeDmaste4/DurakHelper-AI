@@ -204,10 +204,10 @@ object GameAdvisor {
             }
         }.sortedWith(
             compareBy<MoveRecommendation> { if (it.move.type == MoveType.PASS) 1 else 0 }
+                // Preserve valuable cards first; risk and follow-up value break close-cost ties.
+                .thenBy { it.resourceCost }
                 .thenBy { it.estimatedRisk }
                 .thenByDescending { it.expectedResponseCost }
-                // Card preservation penalties must affect the ranking before speculative follow-up value.
-                .thenBy { it.resourceCost }
                 .thenByDescending { it.followUpPotential }
                 .thenBy { it.move.card?.suit?.ordinal ?: -1 }
         )
