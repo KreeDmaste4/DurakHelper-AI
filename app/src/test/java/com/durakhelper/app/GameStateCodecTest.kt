@@ -8,6 +8,7 @@ import com.durakhelper.ai.model.Rank
 import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.model.RoundPhase
 import com.durakhelper.ai.rules.GameEngine
+import com.durakhelper.ai.rules.GameStateHistory
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -66,6 +67,41 @@ class GameStateCodecTest {
         val snapshots = listOf(first, second)
 
         assertEquals(snapshots, GameStateCodec.decodeHistory(GameStateCodec.encodeHistory(snapshots)))
+    }
+
+    @Test
+    fun undoAndRedoRestoreStatesInOrder() {
+        val first = GameFactory.create(
+            config = GameConfig(playerCount = 2),
+            playerIds = listOf("Игрок 1", "Игрок 2"),
+            random = Random(202)
+        )
+        val second = GameEngine.attack(first, first.players[first.attackerIndex].hand.first())
+        val history = GameStateHistory.create().record(first)
+
+        val (afterUndo, undoneState) = history.undo(second)
+        assertEquals(first, undoneState)
+        assertEquals(false, afterUndo.canUndo)
+        assertEquals(true, afterUndo.canRedo)
+
+        val (afterRedo, redoneState) = afterUndo.redo(first)
+        assertEquals(second, redoneState)
+        assertEquals(true, afterRedo.canUndo)
+        assertEquals(false, afterRedo.canRedo)
+    }
+
+    @Test
+    fun recordingNewActionClearsRedoHistory() {
+        val first = GameFactory.create(
+            config = GameConfig(playerCount = 2),
+            playerIds = listOf("Игрок 1", "Игрок 2"),
+            random = Random(303)
+        )
+        val second = GameEngine.attack(first, first.players[first.attackerIndex].hand.first())
+        val historyWithRedo = GameStateHistory.create().record(first).undo(second).first
+
+        assertEquals(true, historyWithRedo.canRedo)
+        assertEquals(false, historyWithRedo.record(first).canRedo)
     }
 
     @Test
