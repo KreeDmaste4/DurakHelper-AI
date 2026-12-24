@@ -603,10 +603,12 @@ private fun TurnControls(
                 )
             }
             else -> {
-                val recommendations = GameAdvisor.recommend(
-                    game,
-                    knownOpponentHands = knownOpponentHands
-                )
+                val recommendations = remember(game, knownOpponentHands) {
+                    GameAdvisor.recommend(
+                        game,
+                        knownOpponentHands = knownOpponentHands
+                    )
+                }
                 val currentHand = game.players[game.currentPlayerIndex].hand
                 Text("Карты текущего игрока", color = Color.White, fontWeight = FontWeight.SemiBold)
                 if (currentHand.isEmpty()) {
