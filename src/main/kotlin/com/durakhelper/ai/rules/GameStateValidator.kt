@@ -185,6 +185,26 @@ object GameStateValidator {
         return CardTrackingReport(deck.size, trackedCards.size, duplicates, missing)
     }
 
+    fun cardZoneSummary(state: GameState): GameCardZoneSummary {
+        val trump = state.trumpCard
+        val trumpZone = when {
+            trump == null -> "missing"
+            state.players.indexOfFirst { trump in it.hand } >= 0 ->
+                "player:${state.players.indexOfFirst { trump in it.hand }}"
+            trump in state.drawPile -> "draw"
+            trump in state.discardPile -> "discard"
+            state.table.any { it.attackCard == trump || it.defenseCard == trump } -> "table"
+            else -> "missing"
+        }
+        return GameCardZoneSummary(
+            playerHandCounts = state.players.map { it.hand.size },
+            drawPileCount = state.drawPile.size,
+            discardPileCount = state.discardPile.size,
+            tableCardCount = state.table.sumOf { 1 + if (it.defenseCard == null) 0 else 1 },
+            trumpZone = trumpZone
+        )
+    }
+
     fun requireValid(state: GameState) {
         val errors = validate(state)
         require(errors.isEmpty()) {

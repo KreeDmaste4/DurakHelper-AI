@@ -61,6 +61,37 @@ class GameStateValidatorTest {
     }
 
     @Test
+    fun cardZoneSummaryTracksEveryZoneAndTrumpLocation() {
+        val state = newGame()
+        val summary = GameStateValidator.cardZoneSummary(state)
+
+        assertEquals(state.players.map { it.hand.size }, summary.playerHandCounts)
+        assertEquals(state.drawPile.size, summary.drawPileCount)
+        assertEquals(state.discardPile.size, summary.discardPileCount)
+        assertEquals(0, summary.tableCardCount)
+        val trump = requireNotNull(state.trumpCard)
+        val expectedZone = when {
+            state.players.any { trump in it.hand } ->
+                "player:${state.players.indexOfFirst { trump in it.hand }}"
+            trump in state.drawPile -> "draw"
+            trump in state.discardPile -> "discard"
+            else -> "table"
+        }
+        assertEquals(expectedZone, summary.trumpZone)
+    }
+
+    @Test
+    fun cardZoneSummaryCountsCoveredAndUncoveredTableCards() {
+        val state = newGame()
+        val attack = state.players[state.attackerIndex].hand.first()
+        val opened = GameEngine.attack(state, attack)
+        val summary = GameStateValidator.cardZoneSummary(opened)
+
+        assertEquals(1, summary.tableCardCount)
+        assertEquals(opened.players.map { it.hand.size }, summary.playerHandCounts)
+    }
+
+    @Test
     fun takingCardsPreservesFullDeckConservation() {
         val state = newGame()
         val attackerCard = state.players[state.attackerIndex].hand.first()

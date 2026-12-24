@@ -628,8 +628,25 @@ private fun GameStateDiagnosticsSection(game: GameState) {
 @Composable
 private fun CardTrackingSection(game: GameState) {
     val report = remember(game) { GameStateValidator.cardTrackingReport(game) }
+    val zones = remember(game) { GameStateValidator.cardZoneSummary(game) }
+    val trumpLocation = when {
+        zones.trumpZone.startsWith("player:") ->
+            "рука ${game.players[zones.trumpZone.substringAfter(":").toInt()].id}"
+        zones.trumpZone == "draw" -> "колода"
+        zones.trumpZone == "discard" -> "отбой"
+        zones.trumpZone == "table" -> "стол"
+        else -> "не найдена"
+    }
 
     SectionCard("Проверка целостности колоды") {
+        Text("Карты по зонам", color = Color.White, fontWeight = FontWeight.SemiBold)
+        zones.playerHandCounts.forEachIndexed { index, count ->
+            Text("${game.players[index].id}: $count", color = Color(0xFFDCE3EC), fontSize = 12.sp)
+        }
+        Text("Колода: ${zones.drawPileCount} • Отбой: ${zones.discardPileCount} • На столе: ${zones.tableCardCount}",
+            color = Color(0xFFDCE3EC), fontSize = 12.sp)
+        Text("Физическая козырная карта: $trumpLocation",
+            color = Color(0xFFFFD166), fontSize = 12.sp)
         Text(
             "Учтено карт: ${report.trackedCount} из ${report.expectedCount}",
             color = Color.White,
