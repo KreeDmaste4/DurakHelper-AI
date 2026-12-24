@@ -840,6 +840,11 @@ private fun TurnControls(
     knownOpponentHands: Map<Int, List<Card>>,
     onGameChange: (GameState) -> Unit
 ) {
+    // The current player's cards are already fully known as their own hand,
+    // so only pass observations about the other players to the advisor.
+    val advisorKnownOpponentHands = knownOpponentHands.filterKeys {
+        it != game.currentPlayerIndex
+    }
     SectionCard("Управление ходом") {
         Text("Сейчас ходит: ${game.players[game.currentPlayerIndex].id}", color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold)
         if (game.table.isEmpty()) {
@@ -872,12 +877,12 @@ private fun TurnControls(
                 val recommendationState = produceState<List<MoveRecommendation>?>(
                     initialValue = null,
                     game,
-                    knownOpponentHands
+                    advisorKnownOpponentHands
                 ) {
                     value = withContext(Dispatchers.Default) {
                         GameAdvisor.recommend(
                             game,
-                            knownOpponentHands = knownOpponentHands
+                            knownOpponentHands = advisorKnownOpponentHands
                         )
                     }
                 }
