@@ -33,6 +33,33 @@ data class MoveRecommendation(
             estimatedRisk < 0.50 -> RiskBand.MEDIUM
             else -> RiskBand.HIGH
         }
+
+    /** A short explanation of the main strategic trade-off for this action. */
+    val decisionNote: String
+        get() = when (move.type) {
+            MoveType.ATTACK, MoveType.THROW_IN, MoveType.TRANSFER -> when {
+                estimatedRisk >= 0.65 ->
+                    "Высокий риск ответа: ход стоит выбирать только при необходимости."
+                estimatedRisk < 0.25 && followUpPotential >= 0.60 ->
+                    "Хороший темп: низкий риск и сильный потенциал следующей атаки."
+                estimatedRisk < 0.25 ->
+                    "Низкий риск ответа: сопернику будет трудно побить эту карту."
+                followUpPotential >= 0.65 ->
+                    "После хода остаются хорошие возможности для следующей атаки."
+                else ->
+                    "Сравни риск ответа с ценностью карты, которую придётся потратить."
+            }
+            MoveType.DEFEND -> when {
+                resourceCost >= 45 ->
+                    "Дорогая защита: она заметно расходует полезные карты."
+                followUpPotential >= 0.60 ->
+                    "Защита сохраняет хороший потенциал для следующей атаки."
+                else ->
+                    "Оцени, выгоднее ли сохранить карту или забрать карты со стола."
+            }
+            MoveType.TAKE -> "Забираешь все карты со стола; сравни это с доступными вариантами защиты."
+            MoveType.PASS -> "Пас сохраняет карты, но завершает твою возможность подкинуть сейчас."
+        }
 }
 
 object GameAdvisor {
