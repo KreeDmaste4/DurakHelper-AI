@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
+import android.provider.Settings
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -167,6 +169,10 @@ class MainActivity : ComponentActivity() {
                     recognizedText = recognizedText,
                     recognizedCards = recognizedCards,
                     ocrStatus = ocrStatus,
+                    onEnableOverlay = {
+                        if (Settings.canDrawOverlays(this)) startService(Intent(this, OverlayService::class.java))
+                        else startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    },
                     onStartCapture = {
                         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                         captureLauncher.launch(manager.createScreenCaptureIntent())
@@ -217,6 +223,7 @@ private fun DurakHelperApp(
     recognizedText: List<String>,
     recognizedCards: List<Card>,
     ocrStatus: String,
+    onEnableOverlay: () -> Unit,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit
 ) {
@@ -235,7 +242,8 @@ private fun DurakHelperApp(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Text("DURAK HELPER AI", color = Color(0xFFF5F7FA), fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Text("Помощник для анализа игры в дурака", color = Color(0xFF9AA7B7), fontSize = 14.sp)
+            Text("Помощник для анализа игры в дурака • режим 1 на 1", color = Color(0xFF9AA7B7), fontSize = 14.sp)
+            OverlayControlSection(onEnableOverlay)
             ScreenCaptureSection(
                 latestFrame, captureActive, recognizedText, recognizedCards, ocrStatus,
                 onStartCapture, onStopCapture,
@@ -262,7 +270,7 @@ private fun DurakHelperApp(
 
             if (game == null) {
                 SetupSection(
-                    playerCount, { playerCount = it }, mode, { mode = it },
+                    playerCount, mode, { mode = it },
                     use52Cards, { use52Cards = it }
                 ) {
                     val deckSize = if (use52Cards) DeckSize.CARDS_52 else DeckSize.forPlayers(playerCount)
@@ -289,6 +297,14 @@ private fun DurakHelperApp(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun OverlayControlSection(onEnableOverlay: () -> Unit) {
+    SectionCard("Плавающая панель поверх игры") {
+        Text("Разреши показ поверх других окон, затем вернись сюда и нажми кнопку. Плашку D можно перетаскивать.", color = Color(0xFFB9C5D3), fontSize = 12.sp)
+        Button(onClick = onEnableOverlay, modifier = Modifier.fillMaxWidth()) { Text("Включить игровую плашку") }
     }
 }
 
@@ -403,7 +419,6 @@ private fun ManualCardSection(
 @Composable
 private fun SetupSection(
     playerCount: Int,
-    onPlayerCountChange: (Int) -> Unit,
     mode: GameMode,
     onModeChange: (GameMode) -> Unit,
     use52Cards: Boolean,
@@ -411,13 +426,7 @@ private fun SetupSection(
     onStart: () -> Unit
 ) {
     SectionCard("Новая игра") {
-        Text("Количество игроков", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (2..6).forEach { count ->
-                if (playerCount == count) Button(onClick = { onPlayerCountChange(count) }) { Text("$count") }
-                else OutlinedButton(onClick = { onPlayerCountChange(count) }) { Text("$count") }
-            }
-        }
+        Text("Режим игры: 1 на 1", color = Color.White, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text("Режим игры", color = Color.White, fontWeight = FontWeight.SemiBold)
         listOf(GameMode.BOTH to "Оба режима", GameMode.PODKIDNOY to "Подкидной", GameMode.PEREVODNOY to "Переводной")
