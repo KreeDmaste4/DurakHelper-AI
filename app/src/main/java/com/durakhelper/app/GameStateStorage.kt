@@ -3,9 +3,9 @@ package com.durakhelper.app
 import android.content.Context
 import com.durakhelper.ai.model.GameState
 import com.durakhelper.ai.model.Card
+import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.lang.reflect.Type
-import com.google.gson.Gson
 
 /**
  * Persists the complete current game state locally on the device.
@@ -15,6 +15,8 @@ internal object GameStateStorage {
     private const val PREFERENCES_NAME = "durak_helper_game"
     private const val GAME_KEY = "saved_game"
     private const val KNOWN_HANDS_KEY = "known_opponent_hands"
+    private const val HISTORY_KEY = "undo_history"
+    private const val HISTORY_LIMIT = 30
 
     private val gson = Gson()
 
@@ -56,6 +58,29 @@ internal object GameStateStorage {
             .apply()
     }
 
+    fun loadHistory(context: Context): List<GameState> {
+        val json = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getString(HISTORY_KEY, null) ?: return emptyList()
+        return GameStateCodec.decodeHistory(json)?.takeLast(HISTORY_LIMIT) ?: run {
+            clearHistory(context)
+            emptyList()
+        }
+    }
+
+    fun saveHistory(context: Context, snapshots: List<GameState>) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(HISTORY_KEY, GameStateCodec.encodeHistory(snapshots.takeLast(HISTORY_LIMIT)))
+            .apply()
+    }
+
+    fun clearHistory(context: Context) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(HISTORY_KEY)
+            .apply()
+    }
+
     fun clear(context: Context) {
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -72,6 +97,13 @@ internal object GameStateCodec {
 
     fun decode(json: String): GameState? = runCatching {
         gson.fromJson(json, GameState::class.java)
+    }.getOrNull()
+
+    fun encodeHistory(snapshots: List<GameState>): String = gson.toJson(snapshots)
+
+    fun decodeHistory(json: String): List<GameState>? = runCatching {
+        val type: Type = object : TypeToken<List<GameState>>() {}.type
+        gson.fromJson<List<GameState>>(json, type)
     }.getOrNull()
 
     fun encodeKnownOpponentHands(hands: Map<Int, List<Card>>): String = gson.toJson(hands)
