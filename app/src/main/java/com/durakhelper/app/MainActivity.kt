@@ -212,7 +212,7 @@ private fun DurakHelperApp(
     latestFrame: Bitmap?,
     captureActive: Boolean,
     recognizedText: List<String>,
-    recognizedCards: List<String>,
+    recognizedCards: List<Card>,
     ocrStatus: String,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit
@@ -293,7 +293,7 @@ private fun ScreenCaptureSection(
     latestFrame: Bitmap?,
     captureActive: Boolean,
     recognizedText: List<String>,
-    recognizedCards: List<String>,
+    recognizedCards: List<Card>,
     ocrStatus: String,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit,
