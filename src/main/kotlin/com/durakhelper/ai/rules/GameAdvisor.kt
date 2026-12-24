@@ -206,8 +206,9 @@ object GameAdvisor {
             compareBy<MoveRecommendation> { if (it.move.type == MoveType.PASS) 1 else 0 }
                 .thenBy { it.estimatedRisk }
                 .thenByDescending { it.expectedResponseCost }
-                .thenByDescending { it.followUpPotential }
+                // Card preservation penalties must affect the ranking before speculative follow-up value.
                 .thenBy { it.resourceCost }
+                .thenByDescending { it.followUpPotential }
                 .thenBy { it.move.card?.suit?.ordinal ?: -1 }
         )
     }
