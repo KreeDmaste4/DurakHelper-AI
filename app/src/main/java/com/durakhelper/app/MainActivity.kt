@@ -396,13 +396,31 @@ private fun GameOverview(
     onGameChange: (GameState) -> Unit,
     onNewGame: () -> Unit
 ) {
+    var knownOpponentHands by remember(game.config.playerCount) {
+        mutableStateOf<Map<Int, List<Card>>>(emptyMap())
+    }
+    val activeKnownOpponentHands = knownOpponentHands
+        .filterKeys { it in game.players.indices && it != 0 }
+        .mapValues { (index, cards) -> cards.filter { it in game.players[index].hand } }
+        .filterValues { it.isNotEmpty() }
+
     SectionCard("Стол") {
         Text("Козырь: ${game.trumpSuit?.symbol ?: "—"}", color = Color(0xFFFFD166), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Карт в колоде: ${game.drawPile.size}", color = Color.White)
         Text("Атакующий: ${game.players[game.attackerIndex].id}", color = Color(0xFFFF7777))
         Text("Защищающийся: ${game.players[game.defenderIndex].id}", color = Color(0xFF71D6A0))
         Text("Фаза: ${phaseLabel(game.phase)}", color = Color.White)
-        TurnControls(game = game, onGameChange = onGameChange)
+        KnownOpponentCardsSection(
+            game = game,
+            knownOpponentHands = activeKnownOpponentHands,
+            onKnownHandsChange = { knownOpponentHands = it },
+            onGameChange = onGameChange
+        )
+        TurnControls(
+            game = game,
+            knownOpponentHands = activeKnownOpponentHands,
+            onGameChange = onGameChange
+        )
         Spacer(Modifier.height(6.dp))
         Text("Игроки", color = Color.White, fontWeight = FontWeight.SemiBold)
         game.players.forEachIndexed { index, player ->
@@ -437,7 +455,125 @@ private fun GameOverview(
 
 
 @Composable
-private fun TurnControls(game: GameState, onGameChange: (GameState) -> Unit) {
+private fun KnownOpponentCardsSection(
+    game: GameState,
+    knownOpponentHands: Map<Int, List<Card>>,
+    onKnownHandsChange: (Map<Int, List<Card>>) -> Unit,
+    onGameChange: (GameState) -> Unit
+) {
+    var targetIndex by remember(game.config.playerCount) {
+        mutableIntStateOf((1 until game.playerCount).first())
+    }
+    var rank by remember(game.config.deckSize) {
+        mutableStateOf(Rank.forDeckSize(game.config.deckSize).first())
+    }
+    var suit by remember { mutableStateOf(Suit.SPADES) }
+    val candidate = Card(rank, suit)
+    val targetHand = game.players[targetIndex].hand
+    val knownCards = knownOpponentHands.values.flatten()
+    val candidateIsKnown = candidate in knownCards
+    val candidateIsInOwnHand = candidate in game.players[0].hand
+    val candidateIsVisible = candidate in game.discardPile ||
+        game.table.any { it.attackCard == candidate || it.defenseCard == candidate }
+    val sourcePlayer = game.players.indices.firstOrNull { candidate in game.players[it].hand }
+    val candidateInDrawPile = candidate in game.drawPile
+    val unknownTargetCard = targetHand.firstOrNull { it !in knownOpponentHands[targetIndex].orEmpty() }
+    val canTrack = !candidateIsKnown && !candidateIsInOwnHand && !candidateIsVisible &&
+        unknownTargetCard != null && (sourcePlayer != null || candidateInDrawPile)
+
+    SectionCard("Известные карты соперников") {
+        Text(
+            "Отмечай только карты, которые действительно видел у соперника. Если карта числится в неизвестной зоне, помощник перенесёт её в руку выбранного игрока, сохранив количество карт.",
+            color = Color(0xFF9AA7B7), fontSize = 12.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (1 until game.playerCount).forEach { index ->
+                if (targetIndex == index) Button(onClick = { targetIndex = index }) {
+                    Text("Игрок ${index + 1}")
+                } else OutlinedButton(onClick = { targetIndex = index }) {
+                    Text("Игрок ${index + 1}")
+                }
+            }
+        }
+        Text(
+            "Известно у Игрока ${targetIndex + 1}: ${knownOpponentHands[targetIndex].orEmpty().joinToString("  ").ifEmpty { "пока нет" }}",
+            color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold
+        )
+        Text("Достоинство", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Rank.forDeckSize(game.config.deckSize).chunked(7).forEach { rankRow ->
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                rankRow.forEach { value ->
+                    if (rank == value) Button(onClick = { rank = value }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) { Text(value.label) }
+                    else OutlinedButton(onClick = { rank = value }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) { Text(value.label) }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Suit.entries.forEach { value ->
+                if (suit == value) Button(onClick = { suit = value }) { Text(value.symbol) }
+                else OutlinedButton(onClick = { suit = value }) { Text(value.symbol) }
+            }
+        }
+        Button(
+            onClick = {
+                val players = game.players.toMutableList()
+                if (sourcePlayer == targetIndex) {
+                    onKnownHandsChange(
+                        knownOpponentHands + (targetIndex to (knownOpponentHands[targetIndex].orEmpty() + candidate))
+                    )
+                } else {
+                    val replaced = requireNotNull(unknownTargetCard)
+                    if (sourcePlayer != null) {
+                        players[sourcePlayer] = players[sourcePlayer].copy(
+                            hand = players[sourcePlayer].hand - candidate + replaced
+                        )
+                    }
+                    players[targetIndex] = players[targetIndex].copy(
+                        hand = players[targetIndex].hand - replaced + candidate
+                    )
+                    val updatedDrawPile = if (candidateInDrawPile) {
+                        (game.drawPile - candidate) + replaced
+                    } else game.drawPile
+                    onGameChange(game.copy(players = players, drawPile = updatedDrawPile))
+                    onKnownHandsChange(
+                        knownOpponentHands + (targetIndex to (knownOpponentHands[targetIndex].orEmpty() + candidate))
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = canTrack
+        ) { Text("Отметить ${candidate} у Игрока ${targetIndex + 1}") }
+        if (!canTrack) {
+            Text(
+                when {
+                    candidateIsKnown -> "Эта карта уже отмечена как известная."
+                    candidateIsInOwnHand -> "Эта карта находится в вашей руке."
+                    candidateIsVisible -> "Эта карта уже лежит на столе или в отбое."
+                    unknownTargetCard == null -> "У выбранного игрока нет неизвестных карт для замены."
+                    else -> "Карта не найдена в неизвестных зонах. Проверь выбранную карту."
+                },
+                color = Color(0xFFFFB86B), fontSize = 12.sp
+            )
+        }
+        knownOpponentHands[targetIndex].orEmpty().forEach { knownCard ->
+            OutlinedButton(
+                onClick = {
+                    onKnownHandsChange(
+                        knownOpponentHands + (targetIndex to knownOpponentHands[targetIndex].orEmpty().filterNot { it == knownCard })
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Убрать отметку: $knownCard") }
+        }
+    }
+}
+
+@Composable
+private fun TurnControls(
+    game: GameState,
+    knownOpponentHands: Map<Int, List<Card>>,
+    onGameChange: (GameState) -> Unit
+) {
     SectionCard("Управление ходом") {
         Text("Сейчас ходит: ${game.players[game.currentPlayerIndex].id}", color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold)
         if (game.table.isEmpty()) {
@@ -467,7 +603,10 @@ private fun TurnControls(game: GameState, onGameChange: (GameState) -> Unit) {
                 )
             }
             else -> {
-                val recommendations = GameAdvisor.recommend(game)
+                val recommendations = GameAdvisor.recommend(
+                    game,
+                    knownOpponentHands = knownOpponentHands
+                )
                 val currentHand = game.players[game.currentPlayerIndex].hand
                 Text("Карты текущего игрока", color = Color.White, fontWeight = FontWeight.SemiBold)
                 if (currentHand.isEmpty()) {
