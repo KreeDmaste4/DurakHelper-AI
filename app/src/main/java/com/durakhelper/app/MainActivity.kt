@@ -52,6 +52,7 @@ import com.durakhelper.ai.model.GameFactory
 import com.durakhelper.ai.model.GameMode
 import com.durakhelper.ai.model.GameState
 import com.durakhelper.ai.model.RoundPhase
+import com.durakhelper.ai.vision.OcrCardParser
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var latestFrame by mutableStateOf<Bitmap?>(null)
     private var captureActive by mutableStateOf(false)
     private var recognizedText by mutableStateOf<List<String>>(emptyList())
+    private var recognizedCards by mutableStateOf<List<String>>(emptyList())
     private var ocrStatus by mutableStateOf("Ожидание кадра")
     private var receiverRegistered = false
     private val recognitionInProgress = AtomicBoolean(false)
@@ -113,6 +115,7 @@ class MainActivity : ComponentActivity() {
         val input = InputImage.fromBitmap(bitmap, 0)
         textRecognizer.process(input)
             .addOnSuccessListener { result ->
+                recognizedCards = OcrCardParser.parse(result.text).map { it.toString() }
                 recognizedText = result.textBlocks.flatMap { block ->
                     block.lines.map { line ->
                         val bounds = line.boundingBox
@@ -142,6 +145,7 @@ class MainActivity : ComponentActivity() {
                     latestFrame = latestFrame,
                     captureActive = captureActive,
                     recognizedText = recognizedText,
+                    recognizedCards = recognizedCards,
                     ocrStatus = ocrStatus,
                     onStartCapture = {
                         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -191,6 +195,7 @@ private fun DurakHelperApp(
     latestFrame: Bitmap?,
     captureActive: Boolean,
     recognizedText: List<String>,
+    recognizedCards: List<String>,
     ocrStatus: String,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit
@@ -207,7 +212,7 @@ private fun DurakHelperApp(
         ) {
             Text("DURAK HELPER AI", color = Color(0xFFF5F7FA), fontSize = 25.sp, fontWeight = FontWeight.Bold)
             Text("Помощник для анализа игры в дурака", color = Color(0xFF9AA7B7), fontSize = 14.sp)
-            ScreenCaptureSection(latestFrame, captureActive, recognizedText, ocrStatus, onStartCapture, onStopCapture)
+            ScreenCaptureSection(latestFrame, captureActive, recognizedText, recognizedCards, ocrStatus, onStartCapture, onStopCapture)
 
             if (game == null) {
                 SetupSection(
@@ -231,6 +236,7 @@ private fun ScreenCaptureSection(
     latestFrame: Bitmap?,
     captureActive: Boolean,
     recognizedText: List<String>,
+    recognizedCards: List<String>,
     ocrStatus: String,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit
@@ -253,6 +259,12 @@ private fun ScreenCaptureSection(
         } else {
             Text("Здесь появится изображение игрового экрана.", color = Color(0xFF7F8B99), fontSize = 12.sp)
         }
+        Text("Кандидаты распознанных карт", color = Color.White, fontWeight = FontWeight.SemiBold)
+        if (recognizedCards.isEmpty()) {
+            Text("Пока нет уверенно распознанных карт. Нужны одновременно значение и символ масти.", color = Color(0xFF7F8B99), fontSize = 12.sp)
+        } else {
+            Text(recognizedCards.joinToString("   "), color = Color(0xFFFFD166), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
         Text("Распознанный текст", color = Color.White, fontWeight = FontWeight.SemiBold)
         if (recognizedText.isEmpty()) {
             Text("Пока ничего не найдено.", color = Color(0xFF7F8B99), fontSize = 12.sp)
@@ -262,7 +274,7 @@ private fun ScreenCaptureSection(
             }
         }
         Text(
-            "Это первый слой распознавания: он находит текст и его координаты, но пока не определяет масти и значения карт.",
+            "Распознавание карт пока экспериментальное: карта показывается только если OCR одновременно прочитал её значение и символ масти.",
             color = Color(0xFF9AA7B7), fontSize = 12.sp
         )
     }
