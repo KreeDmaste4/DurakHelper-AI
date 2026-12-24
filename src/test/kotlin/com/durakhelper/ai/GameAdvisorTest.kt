@@ -886,4 +886,42 @@ class GameAdvisorTest {
         }
     }
 
+
+    @Test
+    fun advisorReturnsLegalThrowInRecommendationsFromEveryEligibleSeat() {
+        val scenario = (0..1000).firstNotNullOfOrNull { seed ->
+            val initial = newGame(seed, players = 6)
+            val attack = initial.players[initial.attackerIndex].hand.first()
+            val opened = GameEngine.attack(initial, attack)
+            val defenseCard = opened.players[opened.defenderIndex].hand.firstOrNull {
+                CardRules.canBeat(it, attack, requireNotNull(opened.trumpSuit))
+            } ?: return@firstNotNullOfOrNull null
+            GameEngine.defend(opened, defenseCard)
+        } ?: error("Could not find a six-player defense scenario")
+
+        val defendedState = scenario
+        val defender = defendedState.defenderIndex
+        for (thrower in defendedState.players.indices.filter { it != defender }) {
+            val turnState = defendedState.copy(
+                currentPlayerIndex = thrower,
+                throwInCursorIndex = thrower,
+                passedThrowInPlayers = emptySet(),
+                phase = RoundPhase.THROW_IN
+            )
+            val knownHands = turnState.players.indices
+                .filter { it != thrower }
+                .associateWith { index -> turnState.players[index].hand.take(1) }
+
+            val recommendations = GameAdvisor.recommend(turnState, knownHands)
+            val legalMoves = LegalMoveGenerator.forCurrentPlayer(turnState)
+
+            assertTrue(recommendations.isNotEmpty(), "No throw-in recommendations for player $thrower")
+            assertTrue(
+                legalMoves.toSet() == recommendations.map { it.move }.toSet(),
+                "Advisor returned an incomplete or illegal throw-in move set for player $thrower"
+            )
+            assertEquals(MoveType.PASS, recommendations.last().move.type)
+        }
+    }
+
 }
