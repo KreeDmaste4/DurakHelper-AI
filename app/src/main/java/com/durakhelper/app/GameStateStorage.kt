@@ -16,6 +16,7 @@ internal object GameStateStorage {
     private const val GAME_KEY = "saved_game"
     private const val KNOWN_HANDS_KEY = "known_opponent_hands"
     private const val HISTORY_KEY = "undo_history"
+    private const val REDO_HISTORY_KEY = "redo_history"
     private const val HISTORY_LIMIT = 30
 
     private val gson = Gson()
@@ -67,10 +68,17 @@ internal object GameStateStorage {
         }
     }
 
-    fun saveHistory(context: Context, snapshots: List<GameState>) {
+    fun loadRedoHistory(context: Context): List<GameState> {
+        val json = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getString(REDO_HISTORY_KEY, null) ?: return emptyList()
+        return GameStateCodec.decodeHistory(json)?.takeLast(HISTORY_LIMIT) ?: emptyList()
+    }
+
+    fun saveHistory(context: Context, snapshots: List<GameState>, redoSnapshots: List<GameState>) {
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(HISTORY_KEY, GameStateCodec.encodeHistory(snapshots.takeLast(HISTORY_LIMIT)))
+            .putString(REDO_HISTORY_KEY, GameStateCodec.encodeHistory(redoSnapshots.takeLast(HISTORY_LIMIT)))
             .apply()
     }
 
@@ -78,6 +86,7 @@ internal object GameStateStorage {
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(HISTORY_KEY)
+            .remove(REDO_HISTORY_KEY)
             .apply()
     }
 
