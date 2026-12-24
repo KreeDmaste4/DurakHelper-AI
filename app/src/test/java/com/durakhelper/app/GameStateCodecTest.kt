@@ -3,6 +3,9 @@ package com.durakhelper.app
 import com.durakhelper.ai.model.GameConfig
 import com.durakhelper.ai.model.GameFactory
 import com.durakhelper.ai.model.GameMode
+import com.durakhelper.ai.model.Card
+import com.durakhelper.ai.model.Rank
+import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.model.RoundPhase
 import com.durakhelper.ai.rules.GameEngine
 import kotlin.random.Random
@@ -37,6 +40,24 @@ class GameStateCodecTest {
         val restored = GameStateCodec.decode(GameStateCodec.encode(afterAttack))
         assertNotNull(restored)
         assertEquals(afterAttack, restored)
+    }
+
+    @Test
+    fun knownOpponentHandsRoundTripPreservesPlayerIndexesAndCards() {
+        val knownHands = mapOf(
+            1 to listOf(Card(Rank.ACE, Suit.SPADES), Card(Rank.KING, Suit.HEARTS)),
+            3 to listOf(Card(Rank.SEVEN, Suit.CLUBS))
+        )
+
+        assertEquals(
+            knownHands,
+            GameStateCodec.decodeKnownOpponentHands(GameStateCodec.encodeKnownOpponentHands(knownHands))
+        )
+    }
+
+    @Test
+    fun invalidKnownOpponentHandsDataReturnsNull() {
+        assertNull(GameStateCodec.decodeKnownOpponentHands("{not-valid-json"))
     }
 
     @Test
