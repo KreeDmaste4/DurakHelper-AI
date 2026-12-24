@@ -448,23 +448,31 @@ private fun GameOverview(
     }
     var history by remember(game.config.playerCount, game.config.deckSize, game.config.mode) {
         mutableStateOf(
-            GameStateStorage.loadHistory(context).fold(GameStateHistory.create(limit = 30)) { current, snapshot ->
-                current.record(snapshot)
-            }
+            GameStateHistory.restore(
+                snapshots = GameStateStorage.loadHistory(context),
+                redoSnapshots = GameStateStorage.loadRedoHistory(context),
+                limit = 30
+            )
         )
     }
     val updateGame: (GameState) -> Unit = { next ->
         if (next != game) {
             history = history.record(game)
-            GameStateStorage.saveHistory(context, history.allSnapshots())
+            GameStateStorage.saveHistory(context, history.allSnapshots(), history.allRedoSnapshots())
             onGameChange(next)
         }
     }
     val undoLastAction: () -> Unit = {
-        val (updatedHistory, previousState) = history.undo()
+        val (updatedHistory, previousState) = history.undo(game)
         history = updatedHistory
-        GameStateStorage.saveHistory(context, history.allSnapshots())
+        GameStateStorage.saveHistory(context, history.allSnapshots(), history.allRedoSnapshots())
         previousState?.let(onGameChange)
+    }
+    val redoLastAction: () -> Unit = {
+        val (updatedHistory, nextState) = history.redo(game)
+        history = updatedHistory
+        GameStateStorage.saveHistory(context, history.allSnapshots(), history.allRedoSnapshots())
+        nextState?.let(onGameChange)
     }
     val activeKnownOpponentHands = knownOpponentHands
         .filterKeys { it in game.players.indices && it != 0 }
@@ -479,6 +487,11 @@ private fun GameOverview(
                 Text("Отменить последнее действие")
             }
             Text("В истории: ${history.size} действий", color = Color(0xFF9AA7B7), fontSize = 11.sp)
+        }
+        if (history.canRedo) {
+            OutlinedButton(onClick = redoLastAction, modifier = Modifier.fillMaxWidth()) {
+                Text("Повторить отменённое действие")
+            }
         }
         Text("Козырь: ${game.trumpSuit?.symbol ?: "—"}", color = Color(0xFFFFD166), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Карт в колоде: ${game.drawPile.size}", color = Color.White)
