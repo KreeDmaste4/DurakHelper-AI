@@ -39,6 +39,9 @@ object GameAdvisor {
             require(cards.size <= state.players[index].hand.size) {
                 "Known opponent cards exceed that player's hand size"
             }
+            require(state.players[index].hand.containsAll(cards)) {
+                "Known opponent cards must actually belong to that player's hand"
+            }
         }
 
         val knownOpponentCards = knownOpponentHands.values.flatten()
