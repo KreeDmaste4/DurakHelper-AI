@@ -203,6 +203,23 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun riskBandUsesClearBoundariesForEstimatedResponseRisk() {
+        fun recommendation(risk: Double) = MoveRecommendation(
+            move = LegalMove(MoveType.ATTACK, card = null),
+            estimatedRisk = risk,
+            resourceCost = 0,
+            explanation = "test"
+        )
+
+        assertEquals(RiskBand.LOW, recommendation(0.0).riskBand)
+        assertEquals(RiskBand.LOW, recommendation(0.249).riskBand)
+        assertEquals(RiskBand.MEDIUM, recommendation(0.25).riskBand)
+        assertEquals(RiskBand.MEDIUM, recommendation(0.499).riskBand)
+        assertEquals(RiskBand.HIGH, recommendation(0.5).riskBand)
+        assertEquals(RiskBand.HIGH, recommendation(1.0).riskBand)
+    }
+
+    @Test
     fun attackRiskUsesDefenderHandRatherThanEveryOpponentsHand() {
         val state = newGame(players = 3)
         val attack = state.players[state.attackerIndex].hand.first()
