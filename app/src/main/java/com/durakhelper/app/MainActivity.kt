@@ -446,7 +446,7 @@ private fun GameOverview(
         TurnControls(
             game = game,
             knownOpponentHands = activeKnownOpponentHands,
-            onGameChange = onGameChange
+            onGameChange = updateGame
         )
         Spacer(Modifier.height(6.dp))
         Text("Игроки", color = Color.White, fontWeight = FontWeight.SemiBold)
