@@ -61,6 +61,44 @@ class GameEngineTest {
         assertFailsWith<IllegalArgumentException> { GameEngine.defend(defenderState, weak) }
     }
 
+    @Test fun transferredAttackReturnsThrowInTurnToFormerDefender() {
+        val before = state().copy(
+            players = state().players.mapIndexed { index, player ->
+                when (index) {
+                    1 -> player.copy(hand = listOf(
+                        Card(Rank.SIX, Suit.SPADES),
+                        Card(Rank.SIX, Suit.DIAMONDS),
+                        Card(Rank.ACE, Suit.HEARTS)
+                    ))
+                    2 -> player.copy(hand = listOf(
+                        Card(Rank.SEVEN, Suit.CLUBS),
+                        Card(Rank.SEVEN, Suit.SPADES)
+                    ))
+                    else -> player
+                }
+            },
+            table = listOf(AttackPair(Card(Rank.SIX, Suit.CLUBS), null, 0)),
+            currentPlayerIndex = 1,
+            phase = RoundPhase.DEFENSE,
+            throwInCursorIndex = 1
+        )
+
+        val transferred = GameEngine.transfer(before, Card(Rank.SIX, Suit.SPADES))
+        assertEquals(2, transferred.defenderIndex)
+
+        val firstDefense = GameEngine.defend(transferred, Card(Rank.SEVEN, Suit.CLUBS))
+        val allCovered = GameEngine.defend(firstDefense, Card(Rank.SEVEN, Suit.SPADES))
+
+        assertEquals(RoundPhase.THROW_IN, allCovered.phase)
+        assertEquals(1, allCovered.currentPlayerIndex)
+
+        val throwInCard = Card(Rank.SIX, Suit.DIAMONDS)
+        val afterThrowIn = GameEngine.throwIn(allCovered, throwInCard)
+        assertEquals(2, afterThrowIn.currentPlayerIndex)
+        assertEquals(3, afterThrowIn.table.size)
+        assertEquals(throwInCard, afterThrowIn.table.last().attackCard)
+    }
+
     @Test fun transferChangesDefenderAndConsumesTransferCard() {
         val before = state().copy(
             table = listOf(AttackPair(Card(Rank.SIX, Suit.CLUBS), null, 0)),
