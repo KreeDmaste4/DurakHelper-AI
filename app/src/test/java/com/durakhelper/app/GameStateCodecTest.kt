@@ -56,6 +56,24 @@ class GameStateCodecTest {
     }
 
     @Test
+    fun historyRoundTripPreservesSnapshotsInOrder() {
+        val first = GameFactory.create(
+            config = GameConfig(playerCount = 2),
+            playerIds = listOf("Игрок 1", "Игрок 2"),
+            random = Random(101)
+        )
+        val second = GameEngine.attack(first, first.players[first.attackerIndex].hand.first())
+        val snapshots = listOf(first, second)
+
+        assertEquals(snapshots, GameStateCodec.decodeHistory(GameStateCodec.encodeHistory(snapshots)))
+    }
+
+    @Test
+    fun invalidHistoryDataReturnsNull() {
+        assertNull(GameStateCodec.decodeHistory("{not-valid-json"))
+    }
+
+    @Test
     fun invalidKnownOpponentHandsDataReturnsNull() {
         assertNull(GameStateCodec.decodeKnownOpponentHands("{not-valid-json"))
     }

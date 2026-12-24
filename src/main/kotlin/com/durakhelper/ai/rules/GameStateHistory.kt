@@ -16,6 +16,9 @@ class GameStateHistory private constructor(
     val size: Int
         get() = snapshots.size
 
+    /** Returns immutable snapshots in oldest-to-newest order for local persistence. */
+    fun allSnapshots(): List<GameState> = snapshots.toList()
+
     fun record(state: GameState): GameStateHistory =
         GameStateHistory((snapshots + state).takeLast(limit), limit)
 
