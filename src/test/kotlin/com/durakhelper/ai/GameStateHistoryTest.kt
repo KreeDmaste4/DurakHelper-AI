@@ -33,7 +33,7 @@ class GameStateHistoryTest {
             .record(first)
             .record(second)
 
-        val (updated, restored) = history.undo()
+        val (updated, restored) = history.undo(game(7))
 
         assertEquals(second, restored)
         assertEquals(1, updated.size)
@@ -44,7 +44,7 @@ class GameStateHistoryTest {
     fun emptyHistoryCannotUndo() {
         val history = GameStateHistory.create()
 
-        val (updated, restored) = history.undo()
+        val (updated, restored) = history.undo(game())
 
         assertFalse(updated.canUndo)
         assertNull(restored)
@@ -60,8 +60,8 @@ class GameStateHistoryTest {
             .record(second)
             .record(third)
 
-        val (afterFirstUndo, restoredThird) = history.undo()
-        val (_, restoredSecond) = afterFirstUndo.undo()
+        val (afterFirstUndo, restoredThird) = history.undo(game(7))
+        val (_, restoredSecond) = afterFirstUndo.undo(game(8))
 
         assertEquals(2, history.size)
         assertEquals(third, restoredThird)
