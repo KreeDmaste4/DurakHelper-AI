@@ -717,9 +717,19 @@ private fun KnownOpponentCardsSection(
                 }
             }
         }
+        val trackedOpponentCards = knownOpponentHands[targetIndex].orEmpty()
+        val trackedAnalysis = HandAnalysis.analyze(trackedOpponentCards, game.trumpSuit)
         Text(
-            "Известно у Игрока ${targetIndex + 1}: ${knownOpponentHands[targetIndex].orEmpty().joinToString("  ").ifEmpty { "пока нет" }}",
+            "Известно у Игрока ${targetIndex + 1}: ${trackedOpponentCards.joinToString("  ").ifEmpty { "пока нет" }}",
             color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "Среди отмеченных: ${trackedAnalysis.cardCount} карт • козыри: ${trackedAnalysis.trumpCount} • старшие: ${trackedAnalysis.highCardCount} • пары: ${trackedAnalysis.pairedRanks.joinToString { it.label }.ifEmpty { "нет" }}",
+            color = Color(0xFF9AA7B7), fontSize = 11.sp
+        )
+        Text(
+            Suit.entries.joinToString(" • ") { suit -> "${suit.symbol}: ${trackedAnalysis.suitCounts[suit] ?: 0}" },
+            color = Color(0xFF7F8B99), fontSize = 10.sp
         )
         Text("Достоинство", color = Color.White, fontWeight = FontWeight.SemiBold)
         Rank.forDeckSize(game.config.deckSize).chunked(7).forEach { rankRow ->
