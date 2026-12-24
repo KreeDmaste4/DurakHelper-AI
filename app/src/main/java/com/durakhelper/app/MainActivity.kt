@@ -64,6 +64,7 @@ import com.durakhelper.ai.vision.OcrCardParser
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.GameHandEditor
 import com.durakhelper.ai.rules.HandAnalysis
+import com.durakhelper.ai.rules.OpponentKnowledgeAnalysis
 import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.GameStateValidator
 import com.durakhelper.ai.rules.GameStateHistory
