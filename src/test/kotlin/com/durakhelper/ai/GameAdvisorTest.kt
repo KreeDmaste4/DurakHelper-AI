@@ -326,6 +326,36 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun attackLookaheadUsesCheapestKnownResponseWhenDefenderHandIsFullyKnown() {
+        val scenario = (0..1000).firstNotNullOfOrNull { seed ->
+            val state = newGame(seed)
+            val defenderHand = state.players[state.defenderIndex].hand
+            state.players[state.attackerIndex].hand.firstNotNullOfOrNull { attack ->
+                val responses = defenderHand.filter {
+                    CardRules.canBeat(it, attack, requireNotNull(state.trumpSuit))
+                }
+                if (responses.isEmpty()) null else Triple(state, attack, responses)
+            }
+        } ?: error("Could not find an attack with a legal known defense")
+
+        val (state, attack, responses) = scenario
+        val recommendations = GameAdvisor.recommend(
+            state,
+            knownOpponentHands = mapOf(state.defenderIndex to state.players[state.defenderIndex].hand)
+        )
+        val expectedMinimum = responses.minOf { card ->
+            card.rank.strength + if (card.suit == state.trumpSuit) {
+                if (state.drawPile.isNotEmpty()) 20 else 12
+            } else {
+                0
+            }
+        }.toDouble()
+        val actual = recommendations.first { it.move.card == attack }.expectedResponseCost
+
+        assertEquals(expectedMinimum, actual, 0.0)
+    }
+
+    @Test
     fun attackRecommendationMeasuresBestSafeFollowUpFromRemainingHand() {
         val state = newGame(seed = 91)
         val attack = state.players[state.attackerIndex].hand.first()
