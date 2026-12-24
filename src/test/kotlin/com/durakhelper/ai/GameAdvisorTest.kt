@@ -858,4 +858,32 @@ class GameAdvisorTest {
         }
     }
 
+
+    @Test
+    fun advisorReturnsLegalDefenseRecommendationsWhenEverySeatDefends() {
+        val initial = newGame(seed = 1406, players = 6)
+        for (attacker in initial.players.indices) {
+            val defender = initial.nextPlayer(attacker)
+            val attackState = initial.copy(
+                attackerIndex = attacker,
+                defenderIndex = defender,
+                currentPlayerIndex = attacker
+            )
+            val attackCard = attackState.players[attacker].hand.first()
+            val defenseState = GameEngine.attack(attackState, attackCard)
+            val knownHands = defenseState.players.indices
+                .filter { it != defender }
+                .associateWith { index -> defenseState.players[index].hand.take(1) }
+
+            val recommendations = GameAdvisor.recommend(defenseState, knownHands)
+            val legalMoves = LegalMoveGenerator.forCurrentPlayer(defenseState)
+
+            assertTrue(recommendations.isNotEmpty(), "No defense recommendations for defender $defender")
+            assertTrue(
+                legalMoves.toSet() == recommendations.map { it.move }.toSet(),
+                "Advisor returned an incomplete or illegal defense move set for defender $defender"
+            )
+        }
+    }
+
 }
