@@ -447,17 +447,23 @@ private fun GameOverview(
         mutableStateOf(GameStateStorage.loadKnownOpponentHands(context))
     }
     var history by remember(game.config.playerCount, game.config.deckSize, game.config.mode) {
-        mutableStateOf(GameStateHistory.create(limit = 30))
+        mutableStateOf(
+            GameStateStorage.loadHistory(context).fold(GameStateHistory.create(limit = 30)) { current, snapshot ->
+                current.record(snapshot)
+            }
+        )
     }
     val updateGame: (GameState) -> Unit = { next ->
         if (next != game) {
             history = history.record(game)
+            GameStateStorage.saveHistory(context, history.allSnapshots())
             onGameChange(next)
         }
     }
     val undoLastAction: () -> Unit = {
         val (updatedHistory, previousState) = history.undo()
         history = updatedHistory
+        GameStateStorage.saveHistory(context, history.allSnapshots())
         previousState?.let(onGameChange)
     }
     val activeKnownOpponentHands = knownOpponentHands
@@ -522,7 +528,13 @@ private fun GameOverview(
             }
         }
         HandEditorSection(game = game, onGameChange = updateGame)
-        OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) { Text("Новая игра") }
+        OutlinedButton(
+            onClick = {
+                GameStateStorage.clearHistory(context)
+                onNewGame()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Новая игра") }
     }
 }
 
