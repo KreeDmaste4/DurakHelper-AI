@@ -300,6 +300,37 @@ class GameEngineTest {
         assertTrue(Card(Rank.NINE, Suit.HEARTS) in after.players[1].hand)
     }
 
+    @Test fun takenRoundCanResolveDirectlyIntoGameFinished() {
+        val initial = GameFactory.create(
+            GameConfig(playerCount = 2),
+            listOf("p0", "p1"),
+            Random(31),
+            0,
+            1
+        )
+        val fullDeck = initial.players.flatMap { it.hand } + initial.drawPile
+        val before = initial.copy(
+            players = initial.players.mapIndexed { index, player ->
+                if (index == 0) player.copy(hand = emptyList())
+                else player.copy(hand = listOf(fullDeck[1]))
+            },
+            drawPile = emptyList(),
+            discardPile = fullDeck.drop(2),
+            table = listOf(AttackPair(fullDeck[0], null, 0)),
+            currentPlayerIndex = 1,
+            phase = RoundPhase.DEFENSE
+        )
+
+        val taken = GameEngine.take(before)
+        val finished = GameEngine.finishRound(taken)
+
+        assertEquals(RoundPhase.GAME_FINISHED, finished.phase)
+        assertFalse(finished.roundWasTaken)
+        assertEquals(1, finished.loserIndex)
+        assertEquals(emptyList(), finished.table)
+        assertTrue(fullDeck[0] in finished.players[1].hand)
+    }
+
     @Test fun gameDoesNotFinishWhileDrawPileCanStillRefillHands() {
         val before = state().copy(
             players = state().players.mapIndexed { i, p -> if (i == 0) p.copy(hand = emptyList()) else p },
