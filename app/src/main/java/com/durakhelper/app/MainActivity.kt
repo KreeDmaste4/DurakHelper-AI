@@ -58,6 +58,7 @@ import com.durakhelper.ai.model.Rank
 import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.vision.OcrCardParser
 import com.durakhelper.ai.rules.GameEngine
+import com.durakhelper.ai.rules.GameAdvisor
 import com.durakhelper.ai.rules.LegalMoveGenerator
 import com.durakhelper.ai.rules.MoveType
 import com.google.mlkit.vision.common.InputImage
@@ -466,7 +467,7 @@ private fun TurnControls(game: GameState, onGameChange: (GameState) -> Unit) {
                 )
             }
             else -> {
-                val legalMoves = LegalMoveGenerator.forCurrentPlayer(game)
+                val recommendations = GameAdvisor.recommend(game)
                 val currentHand = game.players[game.currentPlayerIndex].hand
                 Text("Карты текущего игрока", color = Color.White, fontWeight = FontWeight.SemiBold)
                 if (currentHand.isEmpty()) {
@@ -476,13 +477,28 @@ private fun TurnControls(game: GameState, onGameChange: (GameState) -> Unit) {
                         Text(card.toString(), color = Color(0xFFFFD166), fontSize = 15.sp)
                     }
                 }
-                if (legalMoves.isEmpty()) {
+                if (recommendations.isEmpty()) {
                     Text(
                         "Для текущей фазы нет доступных действий. Проверь состояние игры или выбери карты вручную.",
                         color = Color(0xFFFFB86B), fontSize = 12.sp
                     )
                 } else {
-                    legalMoves.forEach { move ->
+                    val best = recommendations.first()
+                    Text("Совет помощника", color = Color(0xFF71D6A0), fontWeight = FontWeight.Bold)
+                    Text(
+                        when (best.move.type) {
+                            MoveType.ATTACK -> "Лучше атаковать картой ${best.move.card}"
+                            MoveType.THROW_IN -> "Лучше подкинуть ${best.move.card}"
+                            MoveType.DEFEND -> "Рекомендуемая защита: ${best.move.card}"
+                            MoveType.TRANSFER -> "Рекомендуемый перевод: ${best.move.card}"
+                            MoveType.TAKE -> "Рекомендуем взять карты со стола"
+                            MoveType.PASS -> "Рекомендуем пас"
+                        },
+                        color = Color(0xFFFFD166), fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(best.explanation, color = Color(0xFFB9C5D3), fontSize = 12.sp)
+                    recommendations.forEach { recommendation ->
+                        val move = recommendation.move
                         val label = when (move.type) {
                             MoveType.ATTACK -> "Атаковать: ${move.card}"
                             MoveType.THROW_IN -> "Подкинуть: ${move.card}"
@@ -491,6 +507,13 @@ private fun TurnControls(game: GameState, onGameChange: (GameState) -> Unit) {
                             MoveType.TAKE -> "Взять карты со стола"
                             MoveType.PASS -> "Пас"
                         }
+                        Text(
+                            recommendation.explanation +
+                                if (move.type == MoveType.ATTACK || move.type == MoveType.THROW_IN || move.type == MoveType.TRANSFER)
+                                    " • риск ответа: ${(recommendation.estimatedRisk * 100).toInt()}%"
+                                else "",
+                            color = Color(0xFF9AA7B7), fontSize = 11.sp
+                        )
                         Button(
                             onClick = {
                                 val updated = when (move.type) {
@@ -506,8 +529,7 @@ private fun TurnControls(game: GameState, onGameChange: (GameState) -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(label) }
                     }
-                }
-            }
+                }            }
         }
     }
 }
