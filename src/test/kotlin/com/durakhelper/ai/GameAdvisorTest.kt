@@ -86,6 +86,52 @@ class GameAdvisorTest {
     }
 
     @Test
+    fun defensePreservesCardsNeededForOtherUncoveredAttacks() {
+        val scenario = (0..10000).firstNotNullOfOrNull { seed ->
+            val initial = newGame(seed)
+            val attack = initial.players[initial.attackerIndex].hand.first()
+            val opened = GameEngine.attack(initial, attack)
+            val legalDefenses = opened.players[opened.defenderIndex].hand.filter {
+                CardRules.canBeat(it, attack, requireNotNull(opened.trumpSuit))
+            }
+            legalDefenses.firstNotNullOfOrNull { neededCard ->
+                legalDefenses.firstNotNullOfOrNull { alternative ->
+                    if (alternative == neededCard) return@firstNotNullOfOrNull null
+                    val secondAttack = opened.drawPile.firstOrNull {
+                        CardRules.canBeat(neededCard, it, requireNotNull(opened.trumpSuit)) &&
+                            !CardRules.canBeat(alternative, it, requireNotNull(opened.trumpSuit))
+                    }
+                    secondAttack?.let {
+                        Triple(opened, neededCard, alternative) to it
+                    }
+                }
+            }
+        } ?: error("Could not find a hand with distinct coverage for two attacks")
+
+        val ((opened, neededCard, alternative), secondAttack) = scenario
+        val state = opened.copy(
+            table = opened.table + AttackPair(
+                attackCard = secondAttack,
+                attackerIndex = opened.attackerIndex
+            ),
+            drawPile = opened.drawPile - secondAttack
+        )
+
+        val recommendations = GameAdvisor.recommend(state)
+        val neededCardCost = recommendations.first {
+            it.move.type == MoveType.DEFEND && it.move.card == neededCard
+        }.resourceCost
+        val alternativeCost = recommendations.first {
+            it.move.type == MoveType.DEFEND && it.move.card == alternative
+        }.resourceCost
+
+        assertTrue(
+            neededCardCost > alternativeCost,
+            "The advisor should preserve the only card that can cover the second attack"
+        )
+    }
+
+    @Test
     fun defenseRecommendationsPreferLowCostLegalCardsAndIncludeTake() {
         val initial = newGame()
         val attack = initial.players[initial.attackerIndex].hand.first()
