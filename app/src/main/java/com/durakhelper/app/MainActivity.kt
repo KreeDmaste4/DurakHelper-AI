@@ -246,7 +246,7 @@ private fun DurakHelperApp(
                         else mapOf(0 to manuallySelectedCards.toList())
                     )
                 }
-            } else GameOverview(requireNotNull(game)) { game = null }
+            } else GameOverview(requireNotNull(game), onGameChange = { game = it }, onNewGame = { game = null })
         }
     }
 }
@@ -387,7 +387,11 @@ private fun SetupSection(
 }
 
 @Composable
-private fun GameOverview(game: GameState, onNewGame: () -> Unit) {
+private fun GameOverview(
+    game: GameState,
+    onGameChange: (GameState) -> Unit,
+    onNewGame: () -> Unit
+) {
     SectionCard("Стол") {
         Text("Козырь: ${game.trumpSuit?.symbol ?: "—"}", color = Color(0xFFFFD166), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Карт в колоде: ${game.drawPile.size}", color = Color.White)
@@ -404,9 +408,73 @@ private fun GameOverview(game: GameState, onNewGame: () -> Unit) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        Text("Ваши карты", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text(game.players[game.currentPlayerIndex].hand.joinToString("   "), color = Color(0xFFFFD166), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Ваша рука — Игрок 1", color = Color.White, fontWeight = FontWeight.SemiBold)
+        val userHand = game.players[0].hand
+        if (userHand.isEmpty()) {
+            Text("Карты пока не добавлены.", color = Color(0xFF7F8B99), fontSize = 12.sp)
+        } else {
+            Text(userHand.joinToString("   "), color = Color(0xFFFFD166), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            userHand.forEach { card ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(card.toString(), color = Color(0xFFDCE3EC), fontSize = 16.sp)
+                    OutlinedButton(onClick = {
+                        val players = game.players.toMutableList()
+                        players[0] = players[0].copy(hand = players[0].hand - card)
+                        onGameChange(game.copy(players = players))
+                    }) { Text("Убрать") }
+                }
+            }
+        }
+        HandEditorSection(game = game, onGameChange = onGameChange)
         OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) { Text("Новая игра") }
+    }
+}
+
+
+@Composable
+private fun HandEditorSection(game: GameState, onGameChange: (GameState) -> Unit) {
+    var rank by remember(game.config.deckSize) {
+        mutableStateOf(Rank.forDeckSize(game.config.deckSize).last())
+    }
+    var suit by remember { mutableStateOf(Suit.SPADES) }
+    val candidate = Card(rank, suit)
+    val alreadyTracked = game.players.any { candidate in it.hand } ||
+        candidate in game.drawPile || candidate in game.discardPile ||
+        game.table.any { it.attackCard == candidate || it.defenseCard == candidate }
+
+    SectionCard("Изменить свою руку") {
+        Text(
+            "Добавляй карту, если взял её из колоды или со стола. Убирай карту, когда она больше не в руке. Не добавляй карты, уже отмеченные в другой зоне.",
+            color = Color(0xFF9AA7B7), fontSize = 12.sp
+        )
+        Text("Достоинство", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Rank.forDeckSize(game.config.deckSize).chunked(7).forEach { rankRow ->
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                rankRow.forEach { value ->
+                    if (rank == value) Button(onClick = { rank = value }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) { Text(value.label) }
+                    else OutlinedButton(onClick = { rank = value }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) { Text(value.label) }
+                }
+            }
+        }
+        Text("Масть", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Suit.entries.forEach { value ->
+                if (suit == value) Button(onClick = { suit = value }) { Text(value.symbol) }
+                else OutlinedButton(onClick = { suit = value }) { Text(value.symbol) }
+            }
+        }
+        Button(
+            onClick = {
+                val players = game.players.toMutableList()
+                players[0] = players[0].copy(hand = players[0].hand + candidate)
+                onGameChange(game.copy(players = players))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !alreadyTracked
+        ) { Text("Добавить $candidate в руку") }
+        if (alreadyTracked) {
+            Text("Эта карта уже учтена в игре.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+        }
     }
 }
 
