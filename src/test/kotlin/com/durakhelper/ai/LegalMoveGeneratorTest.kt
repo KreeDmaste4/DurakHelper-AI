@@ -176,7 +176,11 @@ class LegalMoveGeneratorTest {
             RoundPhase.DEFENSE,
             1,
             table,
-            listOf(listOf(nextActiveCard), listOf(transfer), emptyList())
+            listOf(
+                listOf(nextActiveCard, Card(Rank.KING, Suit.DIAMONDS)),
+                listOf(transfer),
+                emptyList()
+            )
         ).copy(drawPile = emptyList())
 
         val moves = LegalMoveGenerator.forCurrentPlayer(state)

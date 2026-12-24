@@ -39,18 +39,18 @@ object LegalMoveGenerator {
                 val uncovered = state.table.firstOrNull { it.defenseCard == null }
                     ?: return emptyList()
                 val trump = state.trumpSuit ?: return emptyList()
-                defenses(hand, uncovered.attackCard, trump, canTake = true) +
+                val nextDefender = state.nextActivePlayer(state.nextPlayer(state.defenderIndex))
+                    ?.takeIf { it != state.defenderIndex }
+                val transferMoves = nextDefender?.let {
                     transfers(
                         hand = hand,
                         table = state.table,
                         mode = state.config.mode,
-                        nextDefenderIndex = state.nextActivePlayer(state.nextPlayer(state.defenderIndex))
-                            ?.takeIf { it != state.defenderIndex } ?: return emptyList(),
-                        nextDefenderHandSize = state.players[
-                            state.nextActivePlayer(state.nextPlayer(state.defenderIndex))
-                                ?.takeIf { it != state.defenderIndex } ?: return emptyList()
-                        ].hand.size
+                        nextDefenderIndex = it,
+                        nextDefenderHandSize = state.players[it].hand.size
                     )
+                }.orEmpty()
+                defenses(hand, uncovered.attackCard, trump, canTake = true) + transferMoves
             }
 
             RoundPhase.THROW_IN -> {
