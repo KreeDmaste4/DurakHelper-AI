@@ -31,6 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +55,7 @@ import com.durakhelper.ai.model.DeckSize
 import com.durakhelper.ai.model.GameConfig
 import com.durakhelper.ai.model.GameFactory
 import com.durakhelper.ai.model.GameMode
+import com.durakhelper.ai.model.PlayerNameRules
 import com.durakhelper.ai.model.GameState
 import com.durakhelper.ai.model.RoundPhase
 import com.durakhelper.ai.model.Rank
@@ -472,8 +474,9 @@ private fun GameOverview(
                 color = Color(0xFFDCE3EC)
             )
         }
+        PlayerNamesSection(game = game, onGameChange = updateGame)
         Spacer(Modifier.height(6.dp))
-        Text("Ваша рука — Игрок 1", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Text("Ваша рука — ${game.players[0].id}", color = Color.White, fontWeight = FontWeight.SemiBold)
         val userHand = game.players[0].hand
         if (userHand.isEmpty()) {
             Text("Карты пока не добавлены.", color = Color(0xFF7F8B99), fontSize = 12.sp)
@@ -495,6 +498,46 @@ private fun GameOverview(
     }
 }
 
+
+@Composable
+private fun PlayerNamesSection(game: GameState, onGameChange: (GameState) -> Unit) {
+    var names by remember(game.players) {
+        mutableStateOf(game.players.map { it.id })
+    }
+    val validationError = PlayerNameRules.validate(names, game.playerCount)
+    val changed = names != game.players.map { it.id }
+
+    SectionCard("Имена игроков") {
+        Text(
+            "Задай понятные имена, чтобы не путать участников за столом. Имена сохраняются вместе с игрой.",
+            color = Color(0xFF9AA7B7), fontSize = 12.sp
+        )
+        names.forEachIndexed { index, name ->
+            OutlinedTextField(
+                value = name,
+                onValueChange = { updatedName ->
+                    names = names.toMutableList().also { it[index] = updatedName.take(40) }
+                },
+                label = { Text("Игрок ${index + 1}") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (validationError != null) {
+            Text(validationError, color = Color(0xFFFFB86B), fontSize = 12.sp)
+        }
+        Button(
+            onClick = {
+                val updatedPlayers = game.players.mapIndexed { index, player ->
+                    player.copy(id = names[index].trim())
+                }
+                onGameChange(game.copy(players = updatedPlayers))
+            },
+            enabled = changed && validationError == null,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Сохранить имена") }
+    }
+}
 
 @Composable
 private fun CardTrackingSection(game: GameState) {
