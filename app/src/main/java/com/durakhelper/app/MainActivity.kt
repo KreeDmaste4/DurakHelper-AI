@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
     private var latestFrame by mutableStateOf<Bitmap?>(null)
     private var captureActive by mutableStateOf(false)
     private var recognizedText by mutableStateOf<List<String>>(emptyList())
-    private var recognizedCards by mutableStateOf<List<String>>(emptyList())
+    private var recognizedCards by mutableStateOf<List<Card>>(emptyList())
     private var ocrStatus by mutableStateOf("Ожидание кадра")
     private var receiverRegistered = false
     private val recognitionInProgress = AtomicBoolean(false)
@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
         val input = InputImage.fromBitmap(bitmap, 0)
         textRecognizer.process(input)
             .addOnSuccessListener { result ->
-                recognizedCards = OcrCardParser.parse(result.text).map { it.toString() }
+                recognizedCards = OcrCardParser.parse(result.text)
                 recognizedText = result.textBlocks.flatMap { block ->
                     block.lines.map { line ->
                         val bounds = line.boundingBox
@@ -233,7 +233,18 @@ private fun DurakHelperApp(
         ) {
             Text("DURAK HELPER AI", color = Color(0xFFF5F7FA), fontSize = 25.sp, fontWeight = FontWeight.Bold)
             Text("Помощник для анализа игры в дурака", color = Color(0xFF9AA7B7), fontSize = 14.sp)
-            ScreenCaptureSection(latestFrame, captureActive, recognizedText, recognizedCards, ocrStatus, onStartCapture, onStopCapture)
+            ScreenCaptureSection(
+                latestFrame, captureActive, recognizedText, recognizedCards, ocrStatus,
+                onStartCapture, onStopCapture,
+                selectedCards = manuallySelectedCards,
+                availableRanks = Rank.forDeckSize(if (use52Cards) DeckSize.CARDS_52 else DeckSize.forPlayers(playerCount)),
+                onAddRecognizedCard = { card ->
+                    if (card !in manuallySelectedCards && manuallySelectedCards.size < 6 &&
+                        card.rank in Rank.forDeckSize(if (use52Cards) DeckSize.CARDS_52 else DeckSize.forPlayers(playerCount))) {
+                        manuallySelectedCards.add(card)
+                    }
+                }
+            )
             ManualCardSection(
                 cards = manuallySelectedCards,
                 availableRanks = Rank.forDeckSize(if (use52Cards) DeckSize.CARDS_52 else DeckSize.forPlayers(playerCount)),
@@ -285,7 +296,10 @@ private fun ScreenCaptureSection(
     recognizedCards: List<String>,
     ocrStatus: String,
     onStartCapture: () -> Unit,
-    onStopCapture: () -> Unit
+    onStopCapture: () -> Unit,
+    selectedCards: List<Card>,
+    availableRanks: List<Rank>,
+    onAddRecognizedCard: (Card) -> Unit
 ) {
     SectionCard("Захват и анализ экрана") {
         Text(
@@ -309,7 +323,16 @@ private fun ScreenCaptureSection(
         if (recognizedCards.isEmpty()) {
             Text("Пока нет уверенно распознанных карт. Нужны одновременно значение и символ масти.", color = Color(0xFF7F8B99), fontSize = 12.sp)
         } else {
-            Text(recognizedCards.joinToString("   "), color = Color(0xFFFFD166), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            recognizedCards.forEach { card ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(card.toString(), color = Color(0xFFFFD166), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    val alreadySelected = card in selectedCards
+                    OutlinedButton(
+                        onClick = { onAddRecognizedCard(card) },
+                        enabled = !alreadySelected && selectedCards.size < 6 && card.rank in availableRanks
+                    ) { Text(if (alreadySelected) "Добавлена" else "В руку") }
+                }
+            }
         }
         Text("Распознанный текст", color = Color.White, fontWeight = FontWeight.SemiBold)
         if (recognizedText.isEmpty()) {
