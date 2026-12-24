@@ -808,4 +808,26 @@ class GameAdvisorTest {
         )
     }
 
+    @Test
+    fun advisorKnowledgeFilteringWorksForEverySeatInTwoToSixPlayerGames() {
+        for (playerCount in 2..6) {
+            val state = newGame(seed = 1200 + playerCount, players = playerCount)
+            for (currentPlayer in state.players.indices) {
+                val recordedHands = state.players.indices.associateWith { index ->
+                    state.players[index].hand.take(1)
+                }
+                val filtered = OpponentKnowledgeAnalysis.forAdvisor(
+                    currentPlayer,
+                    recordedHands
+                )
+
+                assertTrue(currentPlayer !in filtered)
+                assertEquals(
+                    recordedHands.filterKeys { it != currentPlayer },
+                    filtered
+                )
+            }
+        }
+    }
+
 }
