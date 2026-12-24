@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,11 +60,14 @@ import com.durakhelper.ai.model.Suit
 import com.durakhelper.ai.vision.OcrCardParser
 import com.durakhelper.ai.rules.GameEngine
 import com.durakhelper.ai.rules.GameAdvisor
+import com.durakhelper.ai.rules.MoveRecommendation
 import com.durakhelper.ai.rules.LegalMoveGenerator
 import com.durakhelper.ai.rules.MoveType
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 
@@ -603,12 +607,19 @@ private fun TurnControls(
                 )
             }
             else -> {
-                val recommendations = remember(game, knownOpponentHands) {
-                    GameAdvisor.recommend(
-                        game,
-                        knownOpponentHands = knownOpponentHands
-                    )
+                val recommendationState = produceState<List<MoveRecommendation>?>(
+                    initialValue = null,
+                    game,
+                    knownOpponentHands
+                ) {
+                    value = withContext(Dispatchers.Default) {
+                        GameAdvisor.recommend(
+                            game,
+                            knownOpponentHands = knownOpponentHands
+                        )
+                    }
                 }
+                val recommendations = recommendationState.value
                 val currentHand = game.players[game.currentPlayerIndex].hand
                 Text("Карты текущего игрока", color = Color.White, fontWeight = FontWeight.SemiBold)
                 if (currentHand.isEmpty()) {
@@ -618,7 +629,12 @@ private fun TurnControls(
                         Text(card.toString(), color = Color(0xFFFFD166), fontSize = 15.sp)
                     }
                 }
-                if (recommendations.isEmpty()) {
+                if (recommendations == null) {
+                    Text(
+                        "Рассчитываю стратегию…",
+                        color = Color(0xFF9AA7B7), fontSize = 12.sp
+                    )
+                } else if (recommendations.isEmpty()) {
                     Text(
                         "Для текущей фазы нет доступных действий. Проверь состояние игры или выбери карты вручную.",
                         color = Color(0xFFFFB86B), fontSize = 12.sp
