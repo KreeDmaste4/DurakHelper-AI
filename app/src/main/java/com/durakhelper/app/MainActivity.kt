@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -214,10 +215,11 @@ private fun DurakHelperApp(
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit
 ) {
+    val context = LocalContext.current
     var playerCount by remember { mutableIntStateOf(2) }
     var mode by remember { mutableStateOf(GameMode.BOTH) }
     var use52Cards by remember { mutableStateOf(false) }
-    var game by remember { mutableStateOf<GameState?>(null) }
+    var game by remember { mutableStateOf(GameStateStorage.load(context)) }
     val manuallySelectedCards = remember { mutableStateListOf<Card>() }
     var selectedRank by remember { mutableStateOf(Rank.ACE) }
     var selectedSuit by remember { mutableStateOf(Suit.SPADES) }
@@ -248,15 +250,27 @@ private fun DurakHelperApp(
                     use52Cards, { use52Cards = it }
                 ) {
                     val deckSize = if (use52Cards) DeckSize.CARDS_52 else DeckSize.forPlayers(playerCount)
-                    game = GameFactory.create(
+                    val newGame = GameFactory.create(
                         config = GameConfig(playerCount = playerCount, deckSize = deckSize, mode = mode),
                         playerIds = (0 until playerCount).map { "Игрок ${it + 1}" },
                         random = Random.Default,
                         knownHands = if (manuallySelectedCards.isEmpty()) emptyMap()
                         else mapOf(0 to manuallySelectedCards.toList())
                     )
+                    game = newGame
+                    GameStateStorage.save(context, newGame)
                 }
-            } else GameOverview(requireNotNull(game), onGameChange = { game = it }, onNewGame = { game = null })
+            } else GameOverview(
+                requireNotNull(game),
+                onGameChange = {
+                    game = it
+                    GameStateStorage.save(context, it)
+                },
+                onNewGame = {
+                    game = null
+                    GameStateStorage.clear(context)
+                }
+            )
         }
     }
 }
@@ -426,6 +440,7 @@ private fun GameOverview(
 
     CardTrackingSection(game)
     SectionCard("Стол") {
+        Text("Игра сохраняется автоматически и восстановится после повторного открытия приложения.", color = Color(0xFF9AA7B7), fontSize = 12.sp)
         if (history.canUndo) {
             OutlinedButton(onClick = undoLastAction, modifier = Modifier.fillMaxWidth()) {
                 Text("Отменить последнее действие")
