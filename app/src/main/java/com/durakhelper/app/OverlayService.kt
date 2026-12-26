@@ -557,7 +557,7 @@ private object SuitGlyphRecognizer {
             .let { ranked ->
                 val best = ranked.firstOrNull() ?: return null
                 val second = ranked.getOrNull(1)?.value ?: 0f
-                if (best.value < 0.31f || best.value - second < 0.025f) null else best.key
+                if (best.value < 0.34f || best.value - second < 0.055f) null else best.key
             }
     }
 
@@ -660,27 +660,106 @@ private object SuitGlyphRecognizer {
         return result
     }
 
-    private fun template(suit: Suit): BooleanArray = BooleanArray(GRID * GRID) { index ->
-        val x = index % GRID
-        val y = index / GRID
-        val nx = (x + 0.5f) / GRID * 2f - 1f
-        val ny = 1f - (y + 0.5f) / GRID * 2f
-        when (suit) {
-            Suit.DIAMONDS -> kotlin.math.abs(nx) + kotlin.math.abs(ny) < 0.88f
-            Suit.HEARTS -> heart(nx, ny)
-            Suit.SPADES -> heart(nx, -ny) || (kotlin.math.abs(nx) < 0.12f && y >= 15)
-            Suit.CLUBS -> {
-                val topLeft = (nx + 0.42f) * (nx + 0.42f) + (ny - 0.22f) * (ny - 0.22f) < 0.34f * 0.34f
-                val topRight = (nx - 0.42f) * (nx - 0.42f) + (ny - 0.22f) * (ny - 0.22f) < 0.34f * 0.34f
-                val lower = nx * nx + (ny + 0.28f) * (ny + 0.28f) < 0.36f * 0.36f
-                topLeft || topRight || lower || (kotlin.math.abs(nx) < 0.12f && y >= 14)
-            }
-        }
-    }
+    // Actual silhouettes sampled from the player's supplied game screenshots.
+    // They match this game's printed pips far better than generic vector suit icons.
+    private val sampledTemplates = mapOf(
+        Suit.HEARTS to listOf(
+            "....................",
+            "....................",
+            "....................",
+            ".....##.....####....",
+            "...######..######...",
+            "..################..",
+            "..################..",
+            "..################..",
+            "...###############...",
+            "...##############...",
+            "....############....",
+            "......########......",
+            ".......######.......",
+            "........#####.......",
+            ".........###........",
+            "..........#.........",
+            "....................",
+            "....................",
+            "....................",
+            "...................."
+        ),
+        Suit.DIAMONDS to listOf(
+            "....................",
+            "....................",
+            ".........##.........",
+            "........###.........",
+            "........####........",
+            ".......######.......",
+            "......########......",
+            ".....##########.....",
+            "...##############...",
+            "..################..",
+            "...##############...",
+            "....###########.....",
+            "......########......",
+            ".......######.......",
+            "........####........",
+            ".........###........",
+            ".........##.........",
+            "....................",
+            "....................",
+            "...................."
+        ),
+        Suit.SPADES to listOf(
+            "....................",
+            "....................",
+            "....................",
+            ".........##.........",
+            "........####........",
+            ".......######.......",
+            "......########......",
+            ".....##########.....",
+            "....############....",
+            "...##############...",
+            "...##############...",
+            "...##############...",
+            "...######..######...",
+            "....####.#..####....",
+            ".........##.........",
+            "........####........",
+            ".......######.......",
+            "....................",
+            "....................",
+            "...................."
+        ),
+        Suit.CLUBS to listOf(
+            "....................",
+            "....................",
+            ".......###..........",
+            "......#####.........",
+            "......######........",
+            "......######........",
+            ".......####.........",
+            "........##...###.....",
+            "...###...#..#####....",
+            "..#####..#.######....",
+            "..###############....",
+            "...######.#..#####...",
+            "...#####..#...##......",
+            "....##...#............",
+            ".........##...........",
+            ".........###..........",
+            "........####..........",
+            "........#.............",
+            "......................",
+            "......................"
+        )
+    )
 
-    private fun heart(x: Float, y: Float): Boolean {
-        val v = x * x + y * y - 0.72f
-        return v * v * v - x * x * y * y * y <= 0f
+    private fun template(suit: Suit): BooleanArray {
+        val rows = sampledTemplates.getValue(suit)
+        return BooleanArray(GRID * GRID) { index ->
+            val y = index / GRID
+            val x = index % GRID
+            rows[y].getOrElse(x) { '.' } == '#'
+        }
     }
 
     private fun similarity(a: BooleanArray, b: BooleanArray): Float {
