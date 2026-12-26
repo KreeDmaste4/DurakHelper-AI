@@ -73,15 +73,24 @@ class OverlayService : Service() {
             val bitmap = BitmapFactory.decodeFile(path) ?: return
             lastOcrAt = now
             recognitionBusy = true
-            prefs.edit().putString(KEY_ANALYSIS_STATUS, "Распознаю кадр…").apply()
-            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+            prefs.edit().putString(KEY_ANALYSIS_STATUS, "Сканирую область карт…").apply()
+
+            // The game hand is at the bottom of the portrait screen. Ignore the
+            // overlay, player names and most decorative UI; upscale the card band.
+            val top = (bitmap.height * 0.66f).toInt().coerceIn(0, bitmap.height - 1)
+            val handCrop = BitmapFactoryCrop.crop(bitmap, 0, top, bitmap.width, bitmap.height - top)
+            val scaledHand = Bitmap.createScaledBitmap(handCrop, handCrop.width * 2, handCrop.height * 2, true)
+            handCrop.recycle()
+
+            recognizer.process(InputImage.fromBitmap(scaledHand, 0))
                 .addOnSuccessListener { result ->
-                    val cards = OcrCardParser.parse(result.text)
+                    val lines = result.textBlocks.flatMap { block -> block.lines.map { it.text } }
+                    val cards = OcrCardParser.parseLines(lines)
                     prefs.edit()
                         .putString(KEY_SCREEN_CARDS, cards.joinToString(",") { it.toString() })
-                        .putString(KEY_SCREEN_TEXT, result.textBlocks.flatMap { it.lines }.joinToString(" · ") { it.text }.take(220))
+                        .putString(KEY_SCREEN_TEXT, lines.joinToString(" · ").take(120))
                         .putInt(KEY_FRAMES_SCANNED, prefs.getInt(KEY_FRAMES_SCANNED, 0) + 1)
-                        .putString(KEY_ANALYSIS_STATUS, if (cards.isEmpty()) "Кадр проверен • карты не подтверждены" else "Найдено карт: ${cards.size}")
+                        .putString(KEY_ANALYSIS_STATUS, if (cards.isEmpty()) "Рука проверена • карты не подтверждены" else "Кандидаты карт: ${cards.size}")
                         .apply()
                     mainHandler.post { refreshPanel() }
                 }
@@ -90,6 +99,7 @@ class OverlayService : Service() {
                     mainHandler.post { refreshPanel() }
                 }
                 .addOnCompleteListener {
+                    scaledHand.recycle()
                     bitmap.recycle()
                     recognitionBusy = false
                 }
