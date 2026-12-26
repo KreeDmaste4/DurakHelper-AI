@@ -21,6 +21,20 @@ class OcrCardParserTest {
         assertEquals(listOf(Card(Rank.TEN, Suit.DIAMONDS)), OcrCardParser.parse("10♦"))
     }
 
+    @Test fun readsAllRanksFromThe24CardDeck() {
+        assertEquals(Rank.NINE, OcrCardParser.parseRank("9"))
+        assertEquals(Rank.TEN, OcrCardParser.parseRank("10"))
+        assertEquals(Rank.JACK, OcrCardParser.parseRank("В"))
+        assertEquals(Rank.QUEEN, OcrCardParser.parseRank("Д"))
+        assertEquals(Rank.KING, OcrCardParser.parseRank("К"))
+        assertEquals(Rank.ACE, OcrCardParser.parseRank("Т"))
+    }
+
+    @Test fun rejectsInterfaceTextAsCardRank() {
+        assertEquals(null, OcrCardParser.parseRank("СТАРТ"))
+        assertEquals(null, OcrCardParser.parseRank("РАСПОЗНАВАНИЕ"))
+    }
+
     @Test fun refusesRankWithoutSuit() {
         assertTrue(OcrCardParser.parse("K").isEmpty())
     }
