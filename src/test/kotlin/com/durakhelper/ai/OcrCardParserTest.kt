@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class OcrCardParserTest {
     @Test fun parsesNumericCardAndSuit() {
-        assertEquals(listOf(Card(Rank.SEVEN, Suit.HEARTS)), OcrCardParser.parse("7♥"))
+        assertEquals(listOf(Card(Rank.NINE, Suit.HEARTS)), OcrCardParser.parse("9♥"))
     }
 
     @Test fun parsesFaceCardAndSuit() {
