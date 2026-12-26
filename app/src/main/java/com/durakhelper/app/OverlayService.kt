@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -19,7 +20,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -37,14 +37,15 @@ class OverlayService : Service() {
     private lateinit var root: FrameLayout
     private lateinit var bubble: TextView
     private lateinit var panel: LinearLayout
-    private lateinit var body: TextView
+    private lateinit var content: LinearLayout
+    private lateinit var status: TextView
     private lateinit var params: WindowManager.LayoutParams
     private var attached = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val refreshTask = object : Runnable {
         override fun run() {
             if (attached && panel.visibility == View.VISIBLE) refreshPanel()
-            if (attached) mainHandler.postDelayed(this, 2000L)
+            if (attached) mainHandler.postDelayed(this, 1800L)
         }
     }
     private var downX = 0f
@@ -64,31 +65,16 @@ class OverlayService : Service() {
     private fun startForegroundCompat() {
         val channelId = "durak_overlay"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId, "Плавающая панель Durak Helper", NotificationManager.IMPORTANCE_LOW
-            )
+            val channel = NotificationChannel(channelId, "Durak Helper", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, channelId)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        val notification = builder
-            .setContentTitle("Durak Helper AI")
-            .setContentText("Плавающая игровая панель активна")
-            .setSmallIcon(android.R.drawable.ic_menu_info_details)
-            .setOngoing(true)
-            .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(
-                NOTIFICATION_ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, channelId)
+        else @Suppress("DEPRECATION") Notification.Builder(this)
+        val notification = builder.setContentTitle("Durak Helper")
+            .setContentText("Игровая панель активна")
+            .setSmallIcon(android.R.drawable.ic_menu_info_details).setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(NOTIFICATION_ID, notification)
     }
 
     private fun showOverlay() {
@@ -96,94 +82,88 @@ class OverlayService : Service() {
         root = FrameLayout(this)
         bubble = TextView(this).apply {
             text = "D"
-            textSize = 19f
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(103, 80, 164), 28)
+            background = rounded(Color.rgb(91, 75, 190), 22)
             elevation = dp(8).toFloat()
             setOnClickListener { expand() }
             setOnTouchListener(dragListener())
         }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(Color.rgb(22, 29, 40), 18)
-            elevation = dp(10).toFloat()
+            setPadding(dp(12), dp(10), dp(12), dp(12))
+            background = rounded(Color.rgb(15, 20, 31), 20)
+            elevation = dp(14).toFloat()
             visibility = View.GONE
         }
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val title = TextView(this).apply {
-            text = "DURAK HELPER"
-            textSize = 14f
+        val brand = TextView(this).apply {
+            text = "DURAK  /  AI"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
         }
-        header.addView(title, LinearLayout.LayoutParams(0, dp(40), 1f))
-        header.addView(Button(this).apply {
-            text = "—"
-            contentDescription = "Свернуть панель"
-            setOnClickListener { collapse() }
-        }, LinearLayout.LayoutParams(dp(44), dp(40)))
-        header.addView(Button(this).apply {
-            text = "×"
-            contentDescription = "Полностью закрыть панель"
-            setOnClickListener {
-                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                    .putBoolean(KEY_ANALYSIS_ENABLED, false).apply()
-                stopSelf()
-            }
-        }, LinearLayout.LayoutParams(dp(44), dp(40)))
+        header.addView(brand, LinearLayout.LayoutParams(0, dp(38), 1f))
+        header.addView(actionText("–", "Свернуть", Color.rgb(43, 52, 70)) { collapse() },
+            LinearLayout.LayoutParams(dp(38), dp(34)).apply { marginEnd = dp(6) })
+        header.addView(actionText("×", "Закрыть", Color.rgb(110, 42, 54)) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_ANALYSIS_ENABLED, false).apply()
+            stopSelf()
+        }, LinearLayout.LayoutParams(dp(38), dp(34)))
         panel.addView(header)
 
-        val analysisControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        analysisControls.addView(Button(this).apply {
-            text = "СТАРТ"
-            setOnClickListener { setAnalysisEnabled(true) }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
-        analysisControls.addView(Button(this).apply {
-            text = "ПАУЗА"
-            setOnClickListener { setAnalysisEnabled(false) }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(6) })
-        panel.addView(analysisControls)
-
-        body = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.rgb(224, 230, 239))
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setPadding(dp(3), dp(8), dp(3), dp(8))
+        status = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.rgb(178, 190, 210))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = rounded(Color.rgb(28, 37, 54), 10)
         }
-        val scroll = ScrollView(this).apply { addView(body) }
-        panel.addView(scroll, LinearLayout.LayoutParams(dp(280), dp(300)))
-        panel.addView(Button(this).apply {
-            text = "Обновить данные"
-            setOnClickListener { refreshPanel() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        val statusParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7); bottomMargin = dp(8) }
+        panel.addView(status, statusParams)
 
-        root.addView(bubble, FrameLayout.LayoutParams(dp(54), dp(54)))
-        root.addView(panel, FrameLayout.LayoutParams(dp(308), dp(390)))
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(actionText("▶  СТАРТ", "Запустить анализ", Color.rgb(39, 130, 91)) {
+            setAnalysisEnabled(true)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
+        controls.addView(actionText("Ⅱ  ПАУЗА", "Поставить анализ на паузу", Color.rgb(62, 72, 91)) {
+            setAnalysisEnabled(false)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
+        panel.addView(controls)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            setPadding(0, dp(8), 0, 0)
+        }
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+        panel.addView(scroll, LinearLayout.LayoutParams(dp(292), dp(360)))
+
+        root.addView(bubble, FrameLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(panel, FrameLayout.LayoutParams(dp(316), dp(432)))
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(metrics)
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (metrics.widthPixels - dp(62)).coerceAtLeast(0)
+            x = (metrics.widthPixels - dp(56)).coerceAtLeast(0)
             y = metrics.heightPixels / 3
         }
         windowManager.addView(root, params)
         attached = true
-        mainHandler.postDelayed(refreshTask, 2000L)
+        mainHandler.postDelayed(refreshTask, 1800L)
     }
 
     private fun expand() {
@@ -192,7 +172,7 @@ class OverlayService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(metrics)
-        params.x = (metrics.widthPixels - dp(320)).coerceAtLeast(0)
+        params.x = (metrics.widthPixels - dp(324)).coerceAtLeast(0)
         windowManager.updateViewLayout(root, params)
         refreshPanel()
     }
@@ -203,123 +183,164 @@ class OverlayService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(metrics)
-        params.x = (metrics.widthPixels - dp(62)).coerceAtLeast(0)
+        params.x = (metrics.widthPixels - dp(56)).coerceAtLeast(0)
         windowManager.updateViewLayout(root, params)
     }
 
     private fun refreshPanel() {
-        if (!::body.isInitialized) return
-        val game = GameStateStorage.load(this)
-        if (game == null) {
-            body.text = "Игра ещё не создана. Открой Durak Helper и начни партию 1 на 1."
-            return
+        if (!::content.isInitialized || !::status.isInitialized) return
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean(KEY_ANALYSIS_ENABLED, false)
+        val captureActive = prefs.getBoolean(ScreenCaptureService.PREF_CAPTURE_ACTIVE, false)
+        val scanStatus = prefs.getString(KEY_ANALYSIS_STATUS, null)
+        status.text = when {
+            !captureActive -> "●  ЗАХВАТ ВЫКЛЮЧЕН"
+            enabled -> "●  АНАЛИЗ ВКЛЮЧЁН" + (scanStatus?.let { "  ·  $it" } ?: "")
+            else -> "Ⅱ  ПАУЗА  ·  захват экрана работает"
         }
-        if (game.playerCount != 2) {
-            body.text = "Панель сейчас рассчитана на 1 на 1. Создай новую партию на двоих."
+        status.setTextColor(if (enabled) Color.rgb(113, 224, 165) else Color.rgb(190, 199, 215))
+
+        content.removeAllViews()
+        val game = GameStateStorage.load(this)
+        if (game == null || game.playerCount != 2) {
+            addSection("ПАРТИЯ", if (game == null) "Создай партию 1 на 1 в приложении." else "Сейчас поддерживается только режим 1 на 1.")
+            addSection("РАСПОЗНАВАНИЕ", "Экран захватывается отдельно. Карты со скриншота пока не распознаны автоматически.")
             return
         }
 
         val current = game.currentPlayerIndex
+        val opponent = game.players.indices.first { it != current }
+        val hand = game.players[current].hand
         val known = GameStateStorage.loadKnownOpponentHands(this)
             .filterKeys { it in game.players.indices && it != current }
             .mapValues { (index, cards) -> cards.filter { it in game.players[index].hand } }
-            .filterValues { it.isNotEmpty() }
-        val hand = game.players[current].hand
-        val recommendations = runCatching {
-            GameAdvisor.recommend(game, known)
-        }.getOrDefault(emptyList())
-        val opponent = game.players.indices.first { it != current }
         val knownOpponent = known[opponent].orEmpty()
+        val recommendations = runCatching { GameAdvisor.recommend(game, known) }.getOrDefault(emptyList())
+        val opponentCount = game.players[opponent].hand.size
 
-        val text = StringBuilder()
-        text.append("ХОД: ").append(game.players[current].id).append('\n')
-        text.append("Фаза: ").append(phaseLabel(game.phase)).append('\n')
-        text.append("Карты активного игрока: ")
-            .append(hand.joinToString("  ").ifEmpty { "не заданы" }).append('\n')
-        text.append("Козырь: ").append(game.trumpSuit?.symbol ?: "—")
-            .append("   Колода: ").append(game.drawPile.size).append('\n')
-        text.append("Стол: ").append(
-            game.table.joinToString(" | ") { pair ->
-                pair.attackCard.toString() + " → " + (pair.defenseCard?.toString() ?: "?")
-            }.ifEmpty { "пусто" }
-        ).append('\n')
-        val opponentHandSize = game.players[opponent].hand.size
-        val unknownOpponentCount = (opponentHandSize - knownOpponent.size).coerceAtLeast(0)
-        text.append("ИЗВЕСТНЫЕ КАРТЫ СОПЕРНИКА: ")
-            .append(knownOpponent.joinToString("  ").ifEmpty { "нет подтверждённых" })
-            .append(" (").append(knownOpponent.size).append("/")
-            .append(opponentHandSize).append(")\n")
-        text.append("Неизвестных карт у соперника: ").append(unknownOpponentCount).append('\n')
-        val visibleCards = buildSet {
-            addAll(hand)
-            addAll(game.discardPile)
-            game.table.forEach { pair ->
-                add(pair.attackCard)
-                pair.defenseCard?.let(::add)
-            }
-            addAll(knownOpponent)
+        val best = recommendations.firstOrNull()
+        addSection("ЛУЧШИЙ ХОД", when {
+            !enabled -> "Нажми СТАРТ, чтобы начать анализ."
+            best == null -> "Нет доступного хода. Проверь состояние партии."
+            else -> moveLabel(best)
+        }, best != null && enabled)
+        if (best != null && enabled) {
+            addMuted(if (game.phase == RoundPhase.GAME_FINISHED) "Партия завершена" else "Совет рассчитан по данным партии в приложении")
         }
-        val candidateCards = Suit.entries.flatMap { suit ->
-            Rank.forDeckSize(game.config.deckSize).map { rank -> Card(rank, suit) }
-        }.filterNot { it in visibleCards }
-        text.append("ВОЗМОЖНЫЕ НЕИЗВЕСТНЫЕ КАРТЫ\n")
-            .append(candidateCards.joinToString("  ").ifEmpty { "нет" })
-            .append("\nЭто общий пул неизвестных карт (включая колоду), не точная рука соперника.\n\n")
 
-        if (game.phase == RoundPhase.GAME_FINISHED) {
-            text.append("Игра завершена.")
-        } else if (recommendations.isEmpty()) {
-            text.append("Нет доступных ходов. Проверь состояние партии в приложении.")
-        } else {
-            val best = recommendations.first()
-            text.append("РАСЧЁТ ЛУЧШЕГО ХОДА\n")
-                .append("По сохранённому состоянию приложения, не по распознаванию экрана.\n")
-                .append(moveLabel(best)).append('\n')
-                .append(best.explanation).append('\n').append(best.decisionNote).append('\n')
-                .append("Риск ответа: ").append((best.estimatedRisk * 100).toInt())
-                .append("% (").append(best.riskBand.label).append(")\n")
-                .append("Цена хода: ").append(best.resourceCost)
-                .append(" • потенциал следующей атаки: ")
-                .append((best.followUpPotential * 100).toInt()).append("%\n\n")
-                .append("ДРУГИЕ ВАРИАНТЫ\n")
-            recommendations.drop(1).take(5).forEachIndexed { index, item ->
-                text.append(index + 2).append(". ").append(moveLabel(item))
-                    .append(" • риск ").append((item.estimatedRisk * 100).toInt()).append("%\n")
-            }
-        }
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val analysisEnabled = prefs.getBoolean(KEY_ANALYSIS_ENABLED, false)
-        val analysisStatus = prefs.getString(KEY_ANALYSIS_STATUS, "Ожидает запуска") ?: "Ожидает запуска"
-        text.insert(0, if (analysisEnabled) {
-            "ЗАХВАТ/АНАЛИЗ: $analysisStatus\nВНИМАНИЕ: карты со скриншота пока не передаются в игровой движок.\n\n"
-        } else {
-            "АНАЛИЗ НА ПАУЗЕ • захват может продолжаться\n\n"
+        addSection("ТВОИ КАРТЫ  ·  ${hand.size}")
+        addCardChips(hand)
+
+        val tableCards = game.table.flatMap { pair -> listOfNotNull(pair.attackCard, pair.defenseCard) }
+        addSection("НА СТОЛЕ  ·  ${tableCards.size}")
+        addMuted(if (game.table.isEmpty()) "Пусто" else game.table.joinToString("     ") {
+            "${it.attackCard}  →  ${it.defenseCard ?: "?"}"
         })
-        body.text = text.toString()
+
+        addSection("СОПЕРНИК  ·  ${opponentCount} карт")
+        addMuted(if (knownOpponent.isEmpty()) "Известные карты: пока нет" else "Известны: ${knownOpponent.joinToString("   ")}")
+        addMuted("Неизвестно: ${(opponentCount - knownOpponent.size).coerceAtLeast(0)} карт")
+        addMuted("Точный состав неизвестной руки не определяется.")
+
+        addSection("ИГРА")
+        addMuted("${phaseLabel(game.phase)}   ·   Козырь ${game.trumpSuit?.symbol ?: "—"}   ·   Колода ${game.drawPile.size}")
+        addMuted("Распознавание с экрана: пока не подключено к игровому состоянию.")
     }
+
+    private fun addSection(title: String, value: String? = null, highlight: Boolean = false) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = rounded(if (highlight) Color.rgb(27, 69, 58) else Color.rgb(27, 35, 51), 12)
+        }
+        val label = TextView(this).apply {
+            text = title
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(145, 160, 183))
+        }
+        card.addView(label)
+        if (value != null) {
+            val valueView = TextView(this).apply {
+                text = value
+                textSize = if (highlight) 19f else 14f
+                typeface = if (highlight) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (highlight) Color.rgb(143, 245, 190) else Color.WHITE)
+                setPadding(0, dp(4), 0, 0)
+            }
+            card.addView(valueView)
+        }
+        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+    }
+
+    private fun addMuted(value: String) {
+        content.addView(TextView(this).apply {
+            text = value
+            textSize = 11f
+            setTextColor(Color.rgb(170, 182, 201))
+            setPadding(dp(3), dp(1), dp(3), dp(6))
+        })
+    }
+
+    private fun addCardChips(cards: List<Card>) {
+        if (cards.isEmpty()) {
+            addMuted("Карты не указаны")
+            return
+        }
+        val rows = cards.chunked(6)
+        rows.forEach { row ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.forEach { card ->
+                val red = card.suit == Suit.HEARTS || card.suit == Suit.DIAMONDS
+                val chip = TextView(this).apply {
+                    text = card.toString()
+                    gravity = Gravity.CENTER
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(if (red) Color.rgb(239, 105, 115) else Color.rgb(28, 35, 49))
+                    background = rounded(Color.rgb(236, 240, 246), 7)
+                    setPadding(dp(7), dp(6), dp(7), dp(6))
+                }
+                line.addView(chip, LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                    marginEnd = dp(4)
+                })
+            }
+            content.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        }
+    }
+
+    private fun actionText(label: String, description: String, color: Int, click: () -> Unit) =
+        TextView(this).apply {
+            text = label
+            contentDescription = description
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(color, 10)
+            setOnClickListener { click() }
+        }
 
     private fun setAnalysisEnabled(enabled: Boolean) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val captureActive = prefs.getBoolean(ScreenCaptureService.PREF_CAPTURE_ACTIVE, false)
         if (enabled && !captureActive) {
-            if (::body.isInitialized) body.text = "Сначала включи захват экрана в приложении. Затем нажми СТАРТ."
+            status.text = "Сначала включи захват экрана в приложении"
             return
         }
-        prefs.edit()
-            .putBoolean(KEY_ANALYSIS_ENABLED, enabled)
+        prefs.edit().putBoolean(KEY_ANALYSIS_ENABLED, enabled)
             .putInt(KEY_FRAMES_SCANNED, 0)
-            .putString(KEY_ANALYSIS_STATUS, if (enabled) "Первичное сканирование…" else "Пауза")
-            .apply()
+            .putString(KEY_ANALYSIS_STATUS, if (enabled) "Старт" else "Пауза").apply()
         sendBroadcast(Intent(ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
         refreshPanel()
     }
 
     private fun moveLabel(item: MoveRecommendation): String = when (item.move.type) {
-        MoveType.ATTACK -> "Атака: " + item.move.card
-        MoveType.THROW_IN -> "Подкинуть: " + item.move.card
-        MoveType.DEFEND -> "Отбить: " + item.move.card
-        MoveType.TRANSFER -> "Перевести: " + item.move.card
-        MoveType.TAKE -> "Взять карты со стола"
+        MoveType.ATTACK -> "Атаковать  ·  ${item.move.card}"
+        MoveType.THROW_IN -> "Подкинуть  ·  ${item.move.card}"
+        MoveType.DEFEND -> "Отбить  ·  ${item.move.card}"
+        MoveType.TRANSFER -> "Перевести  ·  ${item.move.card}"
+        MoveType.TAKE -> "Взять карты"
         MoveType.PASS -> "Пас"
     }
 
@@ -334,10 +355,8 @@ class OverlayService : Service() {
     private fun dragListener() = View.OnTouchListener { view, event ->
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                downX = event.rawX
-                downY = event.rawY
-                startX = params.x
-                startY = params.y
+                downX = event.rawX; downY = event.rawY
+                startX = params.x; startY = params.y
                 true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -347,8 +366,7 @@ class OverlayService : Service() {
                 true
             }
             MotionEvent.ACTION_UP -> {
-                if (kotlin.math.abs(event.rawX - downX) < dp(8) &&
-                    kotlin.math.abs(event.rawY - downY) < dp(8)) view.performClick()
+                if (kotlin.math.abs(event.rawX - downX) < dp(8) && kotlin.math.abs(event.rawY - downY) < dp(8)) view.performClick()
                 true
             }
             else -> false
@@ -358,7 +376,7 @@ class OverlayService : Service() {
     private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radiusDp).toFloat()
-        setStroke(dp(1), Color.argb(70, 255, 255, 255))
+        setStroke(dp(1), Color.argb(45, 255, 255, 255))
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
