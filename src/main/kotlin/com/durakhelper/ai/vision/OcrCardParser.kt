@@ -41,6 +41,26 @@ object OcrCardParser {
         return listOf(Card(rank, suits.single()))
     }
 
+
+    /** Reads only the rank glyph printed in a single card corner. */
+    fun parseRank(text: String): Rank? {
+        val token = text.uppercase()
+            .replace("Ё", "Е")
+            .filter { it.isLetterOrDigit() }
+        val rank = when (token) {
+            "9" -> Rank.NINE
+            "10" -> Rank.TEN
+            "B", "В", "J" -> Rank.JACK
+            "D", "Д", "Q" -> Rank.QUEEN
+            "K", "К" -> Rank.KING
+            "T", "Т", "A" -> Rank.ACE
+            else -> null
+        }
+        return rank?.takeIf {
+            it in listOf(Rank.NINE, Rank.TEN, Rank.JACK, Rank.QUEEN, Rank.KING, Rank.ACE)
+        }
+    }
+
     /** Parses separate OCR lines independently, avoiding rank collisions across cards. */
     fun parseLines(lines: List<String>): List<Card> =
         lines.flatMap(::parse).distinct()
