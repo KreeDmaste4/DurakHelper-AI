@@ -256,8 +256,7 @@ class OverlayService : Service() {
         content.removeAllViews()
         val game = GameStateStorage.load(this)
         if (game == null || game.playerCount != 2) {
-            if (game == null || game.playerCount != 2) {
-            addSection("РАСПОЗНАНИЕ", "Кадры проверяются прямо в фоне. Карты показываются только если распознаны уверенно.")
+            addSection("РАСПОЗНАВАНИЕ", "Кадры проверяются прямо в фоне. Карты показываются только если распознаны уверенно.")
             val detected = prefs.getString(KEY_SCREEN_CARDS, "").orEmpty()
             addSection("КАРТЫ НА ЭКРАНЕ", if (detected.isBlank()) "Пока не удалось подтвердить карты" else detected)
             val screenText = prefs.getString(KEY_SCREEN_TEXT, "").orEmpty()
