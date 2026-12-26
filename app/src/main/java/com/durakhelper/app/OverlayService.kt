@@ -165,10 +165,8 @@ class OverlayService : Service() {
         header.addView(brand, LinearLayout.LayoutParams(0, dp(38), 1f))
         header.addView(actionText("–", "Свернуть", Color.rgb(43, 52, 70)) { collapse() },
             LinearLayout.LayoutParams(dp(38), dp(34)).apply { marginEnd = dp(6) })
-        header.addView(actionText("×", "Закрыть", Color.rgb(110, 42, 54)) {
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putBoolean(KEY_ANALYSIS_ENABLED, false).apply()
-            stopSelf()
+        header.addView(actionText("×", "Свернуть панель, не останавливая анализ", Color.rgb(110, 42, 54)) {
+            collapse()
         }, LinearLayout.LayoutParams(dp(38), dp(34)))
         panel.addView(header)
 
@@ -207,7 +205,10 @@ class OverlayService : Service() {
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_SECURE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -259,9 +260,7 @@ class OverlayService : Service() {
             addSection("РАСПОЗНАВАНИЕ", "Кадры проверяются прямо в фоне. Карты показываются только если распознаны уверенно.")
             val detected = prefs.getString(KEY_SCREEN_CARDS, "").orEmpty()
             addSection("КАРТЫ НА ЭКРАНЕ", if (detected.isBlank()) "Пока не удалось подтвердить карты" else detected)
-            val screenText = prefs.getString(KEY_SCREEN_TEXT, "").orEmpty()
-            if (screenText.isNotBlank()) addMuted("Текст кадра: $screenText")
-            addMuted("Совет по ходу появится после надёжного определения карт и состояния стола.")
+            addMuted("Совет появится после распознавания карт. Панель исключена из захвата экрана.")
             return
         }
 
