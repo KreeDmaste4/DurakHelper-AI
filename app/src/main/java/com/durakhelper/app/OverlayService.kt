@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -76,22 +77,37 @@ class OverlayService : Service() {
             recognitionBusy = true
             prefs.edit().putString(KEY_ANALYSIS_STATUS, "Сканирую область карт…").apply()
 
-            // The game hand is at the bottom of the portrait screen. Ignore the
-            // overlay, player names and most decorative UI; upscale the card band.
-            val top = (bitmap.height * 0.66f).toInt().coerceIn(0, bitmap.height - 1)
-            val handCrop = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bitmap.height - top)
-            val scaledHand = Bitmap.createScaledBitmap(handCrop, handCrop.width * 2, handCrop.height * 2, true)
-            handCrop.recycle()
-
-            recognizer.process(InputImage.fromBitmap(scaledHand, 0))
+            // Read the full portrait frame, but accept rank OCR only from the
+            // two card zones: middle table and lower player's hand.
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener { result ->
-                    val lines = result.textBlocks.flatMap { block -> block.lines.map { it.text } }
-                    val cards = OcrCardParser.parseLines(lines)
+                    val handCards = linkedSetOf<Card>()
+                    val tableCards = linkedSetOf<Card>()
+                    result.textBlocks.flatMap { it.lines }.forEach { line ->
+                        val rank = OcrCardParser.parseRank(line.text) ?: return@forEach
+                        val bounds = line.boundingBox ?: return@forEach
+                        val centerY = bounds.centerY()
+                        val zone = when {
+                            centerY >= bitmap.height * 0.61f && centerY <= bitmap.height * 0.88f -> "hand"
+                            centerY >= bitmap.height * 0.20f && centerY < bitmap.height * 0.61f -> "table"
+                            else -> null
+                        } ?: return@forEach
+                        val suit = SuitGlyphRecognizer.classify(bitmap, bounds) ?: return@forEach
+                        val card = Card(rank, suit)
+                        if (zone == "hand") handCards.add(card) else tableCards.add(card)
+                    }
+                    val allCards = (handCards + tableCards).distinct()
+                    val scanned = prefs.getInt(KEY_FRAMES_SCANNED, 0) + 1
                     prefs.edit()
-                        .putString(KEY_SCREEN_CARDS, cards.joinToString(",") { it.toString() })
-                        .putString(KEY_SCREEN_TEXT, lines.joinToString(" · ").take(120))
-                        .putInt(KEY_FRAMES_SCANNED, prefs.getInt(KEY_FRAMES_SCANNED, 0) + 1)
-                        .putString(KEY_ANALYSIS_STATUS, if (cards.isEmpty()) "Рука проверена • карты не подтверждены" else "Кандидаты карт: ${cards.size}")
+                        .putString(KEY_SCREEN_CARDS, allCards.joinToString(",") { it.toString() })
+                        .putString(KEY_SCREEN_HAND, handCards.joinToString(",") { it.toString() })
+                        .putString(KEY_SCREEN_TABLE, tableCards.joinToString(",") { it.toString() })
+                        .putInt(KEY_FRAMES_SCANNED, scanned)
+                        .putString(
+                            KEY_ANALYSIS_STATUS,
+                            if (allCards.isEmpty()) "Кадр $scanned • карты пока не определены"
+                            else "Рука: ${handCards.size} • стол: ${tableCards.size}"
+                        )
                         .apply()
                     mainHandler.post { refreshPanel() }
                 }
@@ -100,7 +116,6 @@ class OverlayService : Service() {
                     mainHandler.post { refreshPanel() }
                 }
                 .addOnCompleteListener {
-                    scaledHand.recycle()
                     bitmap.recycle()
                     recognitionBusy = false
                 }
@@ -269,9 +284,11 @@ class OverlayService : Service() {
         val game = GameStateStorage.load(this)
         if (game == null || game.playerCount != 2) {
             addSection("РАСПОЗНАВАНИЕ", "Кадры проверяются прямо в фоне. Карты показываются только если распознаны уверенно.")
-            val detected = prefs.getString(KEY_SCREEN_CARDS, "").orEmpty()
-            addSection("КАРТЫ НА ЭКРАНЕ", if (detected.isBlank()) "Пока не удалось подтвердить карты" else detected)
-            addMuted("Совет появится после распознавания карт. Панель исключена из захвата экрана.")
+            val screenHand = prefs.getString(KEY_SCREEN_HAND, "").orEmpty()
+            val screenTable = prefs.getString(KEY_SCREEN_TABLE, "").orEmpty()
+            addSection("ТВОЯ РУКА", if (screenHand.isBlank()) "Карты не подтверждены" else screenHand)
+            addSection("НА СТОЛЕ", if (screenTable.isBlank()) "Пока пусто или карты не распознаны" else screenTable)
+            addMuted("Карты определяются по символам достоинства и масти в отдельных зонах экрана.")
             return
         }
 
@@ -311,9 +328,11 @@ class OverlayService : Service() {
 
         addSection("ИГРА")
         addMuted("${phaseLabel(game.phase)}   ·   Козырь ${game.trumpSuit?.symbol ?: "—"}   ·   Колода ${game.drawPile.size}")
-        val detected = prefs.getString(KEY_SCREEN_CARDS, "").orEmpty()
-        addMuted(if (detected.isBlank()) "Карты с экрана пока не подтверждены" else "С экрана: $detected")
-        addMuted("Рекомендация выше рассчитана по сохранённой партии, не по одному OCR-кадру.")
+        val screenHand = prefs.getString(KEY_SCREEN_HAND, "").orEmpty()
+        val screenTable = prefs.getString(KEY_SCREEN_TABLE, "").orEmpty()
+        addMuted("С экрана — рука: ${screenHand.ifBlank { "не распознана" }}")
+        addMuted("С экрана — стол: ${screenTable.ifBlank { "не распознан" }}")
+        addMuted("Совет рассчитан по партии, сохранённой в приложении.")
     }
 
     private fun addSection(title: String, value: String? = null, highlight: Boolean = false) {
@@ -468,7 +487,187 @@ class OverlayService : Service() {
         const val KEY_FRAMES_SCANNED = "frames_scanned"
         const val KEY_ANALYSIS_STATUS = "analysis_status"
         const val KEY_SCREEN_CARDS = "screen_cards"
-        const val KEY_SCREEN_TEXT = "screen_text"
+        const val KEY_SCREEN_HAND = "screen_hand"
+        const val KEY_SCREEN_TABLE = "screen_table"
         private const val NOTIFICATION_ID = 73
+    }
+}
+
+
+/**
+ * Recognizes the printed suit pip next to a rank. The screen is portrait and
+ * cards are always upright, so only the two predictable corner locations are
+ * examined. Suit color narrows the class to red or black before shape matching.
+ */
+private object SuitGlyphRecognizer {
+    private const val GRID = 20
+
+    fun classify(bitmap: Bitmap, rankBox: Rect): Suit? {
+        if (rankBox.width() <= 0 || rankBox.height() <= 0) return null
+        val h = rankBox.height().coerceIn(18, 180)
+        val isRed = rankIsRed(bitmap, rankBox)
+        val candidateRects = listOf(
+            Rect(
+                rankBox.left - h / 5,
+                rankBox.bottom - h / 12,
+                rankBox.right + h / 2,
+                rankBox.bottom + h
+            ),
+            Rect(
+                rankBox.right - h / 12,
+                rankBox.top + h / 5,
+                rankBox.right + h,
+                rankBox.bottom + h / 2
+            )
+        )
+        val allowed = if (isRed) listOf(Suit.HEARTS, Suit.DIAMONDS)
+        else listOf(Suit.SPADES, Suit.CLUBS)
+
+        return candidateRects.mapNotNull { rect ->
+            val component = largestInkComponent(bitmap, rect, isRed) ?: return@mapNotNull null
+            val normalized = normalize(component)
+            allowed.map { suit -> suit to similarity(normalized, template(suit)) }
+        }.flatten()
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, scores) -> scores.maxOrNull() ?: 0f }
+            .entries
+            .sortedByDescending { it.value }
+            .let { ranked ->
+                val best = ranked.firstOrNull() ?: return null
+                val second = ranked.getOrNull(1)?.value ?: 0f
+                if (best.value < 0.31f || best.value - second < 0.025f) null else best.key
+            }
+    }
+
+    private fun rankIsRed(bitmap: Bitmap, box: Rect): Boolean {
+        val safe = clipped(box, bitmap) ?: return false
+        val pixels = IntArray(safe.width() * safe.height())
+        bitmap.getPixels(pixels, 0, safe.width(), safe.left, safe.top, safe.width(), safe.height())
+        var red = 0
+        var dark = 0
+        pixels.forEach { color ->
+            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
+            if (r > 115 && r > g * 1.22 && r > b * 1.18) red++
+            if (r < 105 && g < 105 && b < 105) dark++
+        }
+        return red > dark
+    }
+
+    private data class Component(val width: Int, val height: Int, val mask: BooleanArray)
+
+    private fun largestInkComponent(bitmap: Bitmap, requested: Rect, red: Boolean): Component? {
+        val rect = clipped(requested, bitmap) ?: return null
+        if (rect.width() < 8 || rect.height() < 8) return null
+        val width = rect.width()
+        val height = rect.height()
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, rect.left, rect.top, width, height)
+        val ink = BooleanArray(pixels.size) { index ->
+            val color = pixels[index]
+            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
+            if (red) r > 120 && r > g * 1.22 && r > b * 1.18
+            else r < 105 && g < 105 && b < 105
+        }
+        val visited = BooleanArray(ink.size)
+        var bestIndices = IntArray(0)
+        var bestLeft = 0; var bestTop = 0; var bestRight = 0; var bestBottom = 0
+        val queue = IntArray(ink.size)
+        for (start in ink.indices) {
+            if (!ink[start] || visited[start]) continue
+            var head = 0; var tail = 0
+            queue[tail++] = start
+            visited[start] = true
+            var left = width; var top = height; var right = 0; var bottom = 0
+            while (head < tail) {
+                val idx = queue[head++]
+                val x = idx % width; val y = idx / width
+                if (x < left) left = x
+                if (x > right) right = x
+                if (y < top) top = y
+                if (y > bottom) bottom = y
+                val neighbors = intArrayOf(
+                    if (x > 0) idx - 1 else -1,
+                    if (x + 1 < width) idx + 1 else -1,
+                    if (y > 0) idx - width else -1,
+                    if (y + 1 < height) idx + width else -1
+                )
+                neighbors.forEach { next ->
+                    if (next >= 0 && ink[next] && !visited[next]) {
+                        visited[next] = true
+                        queue[tail++] = next
+                    }
+                }
+            }
+            val boxW = right - left + 1
+            val boxH = bottom - top + 1
+            if (tail in 18..(width * height / 3) && boxW >= 5 && boxH >= 5 && tail > bestIndices.size) {
+                bestIndices = queue.copyOfRange(0, tail)
+                bestLeft = left; bestTop = top; bestRight = right; bestBottom = bottom
+            }
+        }
+        if (bestIndices.isEmpty()) return null
+        val outW = bestRight - bestLeft + 1
+        val outH = bestBottom - bestTop + 1
+        val out = BooleanArray(outW * outH)
+        bestIndices.forEach { idx ->
+            val x = idx % width - bestLeft
+            val y = idx / width - bestTop
+            out[y * outW + x] = true
+        }
+        return Component(outW, outH, out)
+    }
+
+    private fun clipped(rect: Rect, bitmap: Bitmap): Rect? {
+        val safe = Rect(rect)
+        if (!safe.intersect(0, 0, bitmap.width, bitmap.height)) return null
+        return safe
+    }
+
+    private fun normalize(component: Component): BooleanArray {
+        val result = BooleanArray(GRID * GRID)
+        val scale = minOf((GRID - 4f) / component.width, (GRID - 4f) / component.height)
+        val drawW = (component.width * scale).toInt().coerceAtLeast(1)
+        val drawH = (component.height * scale).toInt().coerceAtLeast(1)
+        val offsetX = (GRID - drawW) / 2
+        val offsetY = (GRID - drawH) / 2
+        for (y in 0 until drawH) for (x in 0 until drawW) {
+            val sx = ((x + 0.5f) / drawW * component.width).toInt().coerceIn(0, component.width - 1)
+            val sy = ((y + 0.5f) / drawH * component.height).toInt().coerceIn(0, component.height - 1)
+            if (component.mask[sy * component.width + sx]) result[(offsetY + y) * GRID + offsetX + x] = true
+        }
+        return result
+    }
+
+    private fun template(suit: Suit): BooleanArray = BooleanArray(GRID * GRID) { index ->
+        val x = index % GRID
+        val y = index / GRID
+        val nx = (x + 0.5f) / GRID * 2f - 1f
+        val ny = 1f - (y + 0.5f) / GRID * 2f
+        when (suit) {
+            Suit.DIAMONDS -> kotlin.math.abs(nx) + kotlin.math.abs(ny) < 0.88f
+            Suit.HEARTS -> heart(nx, ny)
+            Suit.SPADES -> heart(nx, -ny) || (kotlin.math.abs(nx) < 0.12f && y >= 15)
+            Suit.CLUBS -> {
+                val topLeft = (nx + 0.42f) * (nx + 0.42f) + (ny - 0.22f) * (ny - 0.22f) < 0.34f * 0.34f
+                val topRight = (nx - 0.42f) * (nx - 0.42f) + (ny - 0.22f) * (ny - 0.22f) < 0.34f * 0.34f
+                val lower = nx * nx + (ny + 0.28f) * (ny + 0.28f) < 0.36f * 0.36f
+                topLeft || topRight || lower || (kotlin.math.abs(nx) < 0.12f && y >= 14)
+            }
+        }
+    }
+
+    private fun heart(x: Float, y: Float): Boolean {
+        val v = x * x + y * y - 0.72f
+        return v * v * v - x * x * y * y * y <= 0f
+    }
+
+    private fun similarity(a: BooleanArray, b: BooleanArray): Float {
+        var intersection = 0
+        var union = 0
+        for (i in a.indices) {
+            if (a[i] || b[i]) union++
+            if (a[i] && b[i]) intersection++
+        }
+        return if (union == 0) 0f else intersection.toFloat() / union
     }
 }
