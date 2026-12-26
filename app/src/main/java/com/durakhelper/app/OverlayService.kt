@@ -83,31 +83,51 @@ class OverlayService : Service() {
                 .addOnSuccessListener { result ->
                     val handCards = linkedSetOf<Card>()
                     val tableCards = linkedSetOf<Card>()
-                    result.textBlocks.flatMap { it.lines }.forEach { line ->
-                        val rank = OcrCardParser.parseRank(line.text) ?: return@forEach
-                        val bounds = line.boundingBox ?: return@forEach
+                    val debug = mutableListOf<String>()
+                    val lines = result.textBlocks.flatMap { it.lines }
+                    // OCR sometimes returns a full rank+suit token; preserve it as a fallback.
+                    val directCards = OcrCardParser.parseLines(lines.map { it.text })
+                    lines.forEach lineLoop@ { line ->
+                        val bounds = line.boundingBox ?: return@lineLoop
                         val centerY = bounds.centerY()
                         val zone = when {
-                            centerY >= bitmap.height * 0.61f && centerY <= bitmap.height * 0.88f -> "hand"
-                            centerY >= bitmap.height * 0.20f && centerY < bitmap.height * 0.61f -> "table"
+                            centerY >= bitmap.height * 0.58f && centerY <= bitmap.height * 0.94f -> "hand"
+                            centerY >= bitmap.height * 0.18f && centerY < bitmap.height * 0.58f -> "table"
                             else -> null
-                        } ?: return@forEach
-                        val suit = SuitGlyphRecognizer.classify(bitmap, bounds) ?: return@forEach
-                        val card = Card(rank, suit)
-                        if (zone == "hand") handCards.add(card) else tableCards.add(card)
+                        } ?: return@lineLoop
+                        val rank = OcrCardParser.parseRank(line.text) ?: return@lineLoop
+                        val suit = SuitGlyphRecognizer.classify(bitmap, bounds)
+                        debug.add("${line.text.take(8)}@${bounds.centerX()},${centerY}:${rank.label}/${suit?.symbol ?: "?"}")
+                        if (suit != null) {
+                            val card = Card(rank, suit)
+                            if (zone == "hand") handCards.add(card) else tableCards.add(card)
+                        }
+                    }
+                    directCards.forEach { card ->
+                        // Direct symbol OCR is only used when its text box is located in a card zone.
+                        val matchingLine = lines.firstOrNull { line ->
+                            OcrCardParser.parse(line.text).contains(card) && line.boundingBox?.centerY()?.let { y ->
+                                y >= bitmap.height * 0.18f && y <= bitmap.height * 0.94f
+                            } == true
+                        }
+                        val y = matchingLine?.boundingBox?.centerY() ?: return@forEach
+                        if (y >= bitmap.height * 0.58f) handCards.add(card) else tableCards.add(card)
                     }
                     val allCards = (handCards + tableCards).distinct()
                     val scanned = prefs.getInt(KEY_FRAMES_SCANNED, 0) + 1
+                    val handRankCount = debug.count { it.substringAfterLast(":").contains("/") }
+                    val statusText = when {
+                        allCards.isNotEmpty() -> "Рука: ${handCards.size} • стол: ${tableCards.size}"
+                        debug.isNotEmpty() -> "Углы найдены: ${debug.size} • масть не распознана"
+                        else -> "OCR не нашёл достоинства в игровых зонах"
+                    }
                     prefs.edit()
                         .putString(KEY_SCREEN_CARDS, allCards.joinToString(",") { it.toString() })
                         .putString(KEY_SCREEN_HAND, handCards.joinToString(",") { it.toString() })
                         .putString(KEY_SCREEN_TABLE, tableCards.joinToString(",") { it.toString() })
+                        .putString(KEY_OCR_DEBUG, debug.take(10).joinToString(" | "))
                         .putInt(KEY_FRAMES_SCANNED, scanned)
-                        .putString(
-                            KEY_ANALYSIS_STATUS,
-                            if (allCards.isEmpty()) "Кадр $scanned • карты пока не определены"
-                            else "Рука: ${handCards.size} • стол: ${tableCards.size}"
-                        )
+                        .putString(KEY_ANALYSIS_STATUS, "Кадр $scanned • $statusText")
                         .apply()
                     mainHandler.post { refreshPanel() }
                 }
@@ -288,7 +308,8 @@ class OverlayService : Service() {
             val screenTable = prefs.getString(KEY_SCREEN_TABLE, "").orEmpty()
             addSection("ТВОЯ РУКА", if (screenHand.isBlank()) "Карты не подтверждены" else screenHand)
             addSection("НА СТОЛЕ", if (screenTable.isBlank()) "Пока пусто или карты не распознаны" else screenTable)
-            addMuted("Карты определяются по символам достоинства и масти в отдельных зонах экрана.")
+            val diagnostics = prefs.getString(KEY_OCR_DEBUG, "").orEmpty()
+            addMuted(if (diagnostics.isBlank()) "Диагностика: OCR пока не нашёл достоинства на экране." else "Кандидаты: $diagnostics")
             return
         }
 
@@ -489,6 +510,7 @@ class OverlayService : Service() {
         const val KEY_SCREEN_CARDS = "screen_cards"
         const val KEY_SCREEN_HAND = "screen_hand"
         const val KEY_SCREEN_TABLE = "screen_table"
+        const val KEY_OCR_DEBUG = "ocr_debug"
         private const val NOTIFICATION_ID = 73
     }
 }
