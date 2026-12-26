@@ -21,7 +21,7 @@ object OcrCardParser {
         "A" to Rank.ACE, "Т" to Rank.ACE
     )
 
-    private val rankPattern = Regex("10|9|[TJBВQDДKКAА]", RegexOption.IGNORE_CASE)
+    private val rankPattern = Regex("10|[2-9]|[TJBВQDДKКAА]", RegexOption.IGNORE_CASE)
 
     /** Parses a single card crop / OCR line, never a whole busy screen. */
     fun parse(text: String): List<Card> {
