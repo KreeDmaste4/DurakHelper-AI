@@ -11,6 +11,13 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.BitmapFactory
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.durakhelper.ai.vision.OcrCardParser
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -52,6 +59,52 @@ class OverlayService : Service() {
     private var downY = 0f
     private var startX = 0
     private var startY = 0
+    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private var recognitionBusy = false
+    private var lastOcrAt = 0L
+    private val frameReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ScreenCaptureService.ACTION_FRAME) return
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(KEY_ANALYSIS_ENABLED, false) || recognitionBusy) return
+            val now = System.currentTimeMillis()
+            if (now - lastOcrAt < 1200L) return
+            val path = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_PATH) ?: return
+            val bitmap = BitmapFactory.decodeFile(path) ?: return
+            lastOcrAt = now
+            recognitionBusy = true
+            prefs.edit().putString(KEY_ANALYSIS_STATUS, "Распознаю кадр…").apply()
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    val cards = OcrCardParser.parse(result.text)
+                    prefs.edit()
+                        .putString(KEY_SCREEN_CARDS, cards.joinToString(",") { it.toString() })
+                        .putString(KEY_SCREEN_TEXT, result.textBlocks.flatMap { it.lines }.joinToString(" · ") { it.text }.take(220))
+                        .putInt(KEY_FRAMES_SCANNED, prefs.getInt(KEY_FRAMES_SCANNED, 0) + 1)
+                        .putString(KEY_ANALYSIS_STATUS, if (cards.isEmpty()) "Кадр проверен • карты не подтверждены" else "Найдено карт: ${cards.size}")
+                        .apply()
+                    mainHandler.post { refreshPanel() }
+                }
+                .addOnFailureListener {
+                    prefs.edit().putString(KEY_ANALYSIS_STATUS, "Ошибка распознавания").apply()
+                    mainHandler.post { refreshPanel() }
+                }
+                .addOnCompleteListener {
+                    bitmap.recycle()
+                    recognitionBusy = false
+                }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val filter = IntentFilter(ScreenCaptureService.ACTION_FRAME)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(frameReceiver, filter)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -203,8 +256,13 @@ class OverlayService : Service() {
         content.removeAllViews()
         val game = GameStateStorage.load(this)
         if (game == null || game.playerCount != 2) {
-            addSection("ПАРТИЯ", if (game == null) "Создай партию 1 на 1 в приложении." else "Сейчас поддерживается только режим 1 на 1.")
-            addSection("РАСПОЗНАВАНИЕ", "Экран захватывается отдельно. Карты со скриншота пока не распознаны автоматически.")
+            if (game == null || game.playerCount != 2) {
+            addSection("РАСПОЗНАНИЕ", "Кадры проверяются прямо в фоне. Карты показываются только если распознаны уверенно.")
+            val detected = prefs.getString(KEY_SCREEN_CARDS, "").orEmpty()
+            addSection("КАРТЫ НА ЭКРАНЕ", if (detected.isBlank()) "Пока не удалось подтвердить карты" else detected)
+            val screenText = prefs.getString(KEY_SCREEN_TEXT, "").orEmpty()
+            if (screenText.isNotBlank()) addMuted("Текст кадра: $screenText")
+            addMuted("Совет по ходу появится после надёжного определения карт и состояния стола.")
             return
         }
 
@@ -244,7 +302,9 @@ class OverlayService : Service() {
 
         addSection("ИГРА")
         addMuted("${phaseLabel(game.phase)}   ·   Козырь ${game.trumpSuit?.symbol ?: "—"}   ·   Колода ${game.drawPile.size}")
-        addMuted("Распознавание с экрана: пока не подключено к игровому состоянию.")
+        val detected = prefs.getString(KEY_SCREEN_CARDS, "").orEmpty()
+        addMuted(if (detected.isBlank()) "Карты с экрана пока не подтверждены" else "С экрана: $detected")
+        addMuted("Рекомендация выше рассчитана по сохранённой партии, не по одному OCR-кадру.")
     }
 
     private fun addSection(title: String, value: String? = null, highlight: Boolean = false) {
@@ -383,6 +443,8 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(refreshTask)
+        runCatching { unregisterReceiver(frameReceiver) }
+        runCatching { recognizer.close() }
         if (attached) {
             runCatching { windowManager.removeView(root) }
             attached = false
@@ -396,6 +458,8 @@ class OverlayService : Service() {
         const val KEY_ANALYSIS_ENABLED = "analysis_enabled"
         const val KEY_FRAMES_SCANNED = "frames_scanned"
         const val KEY_ANALYSIS_STATUS = "analysis_status"
+        const val KEY_SCREEN_CARDS = "screen_cards"
+        const val KEY_SCREEN_TEXT = "screen_text"
         private const val NOTIFICATION_ID = 73
     }
 }
