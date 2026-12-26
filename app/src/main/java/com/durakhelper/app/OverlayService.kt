@@ -78,7 +78,7 @@ class OverlayService : Service() {
             // The game hand is at the bottom of the portrait screen. Ignore the
             // overlay, player names and most decorative UI; upscale the card band.
             val top = (bitmap.height * 0.66f).toInt().coerceIn(0, bitmap.height - 1)
-            val handCrop = BitmapFactoryCrop.crop(bitmap, 0, top, bitmap.width, bitmap.height - top)
+            val handCrop = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bitmap.height - top)
             val scaledHand = Bitmap.createScaledBitmap(handCrop, handCrop.width * 2, handCrop.height * 2, true)
             handCrop.recycle()
 
