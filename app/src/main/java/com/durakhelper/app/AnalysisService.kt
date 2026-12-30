@@ -454,10 +454,12 @@ private object CardPixelRecognizer {
     }
 
     private fun findSuit(rank: Blob, candidates: List<Blob>, zone: String): SuitMatch? {
-        val minTop = rank.top + rank.height - rank.height * 0.08f
-        val maxTop = rank.top + rank.height + rank.height * 0.92f
+        val minTop = if (zone == "table") rank.top - rank.height * 0.15f
+            else rank.top + rank.height - rank.height * 0.08f
+        val maxTop = if (zone == "table") rank.top + rank.height * 0.95f
+            else rank.top + rank.height + rank.height * 0.92f
         val minLeft = rank.left - rank.height * 0.30f
-        val maxRight = rank.left + rank.width + rank.height * 0.80f
+        val maxRight = rank.left + rank.width + rank.height * if (zone == "table") 1.10f else 0.80f
         val local = candidates.filter {
             it.ink == rank.ink &&
                 it.top >= minTop && it.top <= maxTop &&
