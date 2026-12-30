@@ -230,11 +230,12 @@ class OverlayService : Service() {
 
         val tableCards = game.table.flatMap { pair -> listOfNotNull(pair.attackCard, pair.defenseCard) }
         val screenHand = prefs.getString(KEY_SCREEN_HAND, "").orEmpty()
-            .split(",").filter { it.isNotBlank() }.flatMap { OcrCardParser.parse(it) }.toSet()
+            .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val screenTable = prefs.getString(KEY_SCREEN_TABLE, "").orEmpty()
-            .split(",").filter { it.isNotBlank() }.flatMap { OcrCardParser.parse(it) }.toSet()
+            .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val screenStateMatches = screenHand.isNotEmpty() &&
-            screenHand == hand.toSet() && screenTable == tableCards.toSet()
+            screenHand == hand.map { it.toString() }.toSet() &&
+            screenTable == tableCards.map { it.toString() }.toSet()
         val best = if (screenStateMatches) recommendations.firstOrNull() else null
         addSection("ЛУЧШИЙ ХОД", when {
             !enabled -> "Нажми СТАРТ, чтобы начать анализ."
@@ -259,8 +260,8 @@ class OverlayService : Service() {
 
         addSection("ИГРА")
         addMuted("${phaseLabel(game.phase)}   ·   Козырь ${game.trumpSuit?.symbol ?: "—"}   ·   Колода ${game.drawPile.size}")
-        addMuted("Экран — рука: ${screenHand.joinToString(" ") { it.toString() }.ifBlank { "не распознана" }}")
-        addMuted("Экран — стол: ${screenTable.joinToString(" ") { it.toString() }.ifBlank { "не распознан" }}")
+        addMuted("Экран — рука: ${screenHand.joinToString(" ").ifBlank { "не распознана" }}")
+        addMuted("Экран — стол: ${screenTable.joinToString(" ").ifBlank { "не распознан" }}")
         addMuted("Совет рассчитан по партии, сохранённой в приложении.")
     }
 
