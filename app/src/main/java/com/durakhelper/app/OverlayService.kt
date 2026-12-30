@@ -420,10 +420,3 @@ class OverlayService : Service() {
         private const val NOTIFICATION_ID = 73
     }
 }
-
-
-/**
- * Recognizes the printed suit pip next to a rank. The screen is portrait and
- * cards are always upright, so only the two predictable corner locations are
- * examined. Suit color narrows the class to red or black before shape matching.
- */
