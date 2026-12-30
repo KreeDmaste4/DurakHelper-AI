@@ -224,20 +224,25 @@ class OverlayService : Service() {
         val recommendations = runCatching { GameAdvisor.recommend(game, known) }.getOrDefault(emptyList())
         val opponentCount = game.players[opponent].hand.size
 
-        val best = recommendations.firstOrNull()
+        val tableCards = game.table.flatMap { pair -> listOfNotNull(pair.attackCard, pair.defenseCard) }
+        val screenHand = prefs.getString(KEY_SCREEN_HAND, "").orEmpty()
+            .split(",").filter { it.isNotBlank() }.flatMap { OcrCardParser.parse(it) }.toSet()
+        val screenTable = prefs.getString(KEY_SCREEN_TABLE, "").orEmpty()
+            .split(",").filter { it.isNotBlank() }.flatMap { OcrCardParser.parse(it) }.toSet()
+        val screenStateMatches = screenHand.isNotEmpty() &&
+            screenHand == hand.toSet() && screenTable == tableCards.toSet()
+        val best = if (screenStateMatches) recommendations.firstOrNull() else null
         addSection("ЛУЧШИЙ ХОД", when {
             !enabled -> "Нажми СТАРТ, чтобы начать анализ."
-            best == null -> "Нет доступного хода. Проверь состояние партии."
+            !screenStateMatches -> "Пока не подтверждено совпадение карт на экране с партией."
+            best == null -> "Нет доступного легального хода."
             else -> moveLabel(best)
         }, best != null && enabled)
-        if (best != null && enabled) {
-            addMuted(if (game.phase == RoundPhase.GAME_FINISHED) "Партия завершена" else "Совет рассчитан по данным партии в приложении")
-        }
+        if (best != null && enabled) addMuted("Карты на экране совпали с сохранённой партией.")
 
         addSection("ТВОИ КАРТЫ  ·  ${hand.size}")
         addCardChips(hand)
 
-        val tableCards = game.table.flatMap { pair -> listOfNotNull(pair.attackCard, pair.defenseCard) }
         addSection("НА СТОЛЕ  ·  ${tableCards.size}")
         addMuted(if (game.table.isEmpty()) "Пусто" else game.table.joinToString("     ") {
             "${it.attackCard}  →  ${it.defenseCard ?: "?"}"
@@ -250,10 +255,8 @@ class OverlayService : Service() {
 
         addSection("ИГРА")
         addMuted("${phaseLabel(game.phase)}   ·   Козырь ${game.trumpSuit?.symbol ?: "—"}   ·   Колода ${game.drawPile.size}")
-        val screenHand = prefs.getString(KEY_SCREEN_HAND, "").orEmpty()
-        val screenTable = prefs.getString(KEY_SCREEN_TABLE, "").orEmpty()
-        addMuted("С экрана — рука: ${screenHand.ifBlank { "не распознана" }}")
-        addMuted("С экрана — стол: ${screenTable.ifBlank { "не распознан" }}")
+        addMuted("Экран — рука: ${screenHand.joinToString(" ") { it.toString() }.ifBlank { "не распознана" }}")
+        addMuted("Экран — стол: ${screenTable.joinToString(" ") { it.toString() }.ifBlank { "не распознан" }}")
         addMuted("Совет рассчитан по партии, сохранённой в приложении.")
     }
 
