@@ -108,9 +108,11 @@ class AnalysisService : Service() {
             result.onSuccess { detections ->
             val hand = detections.filter { it.zone == "hand" }.map { it.card }.distinct()
             val table = detections.filter { it.zone == "table" }.map { it.card }.distinct()
-            val debug = detections.take(12).joinToString(" | ") {
+            val detectionDetails = detections.take(12).joinToString(" | ") {
                 "${it.card}@${it.x},${it.y} (${(it.confidence * 100).toInt()}%)"
             }
+            val debug = listOf(CardPixelRecognizer.lastDiagnosticSummary, detectionDetails)
+                .filter { it.isNotBlank() }.joinToString(" • ")
             val scanned = prefs.getInt(OverlayService.KEY_FRAMES_SCANNED, 0) + 1
             val statusText = when {
                 hand.isNotEmpty() || table.isNotEmpty() -> "Рука: ${hand.size} • стол: ${table.size}"
@@ -285,24 +287,35 @@ private object CardPixelRecognizer {
     private val rankMasks = rankTemplates.map { it.first to template(it.second) }
     private val suitMasks = suitTemplates.map { it.first to template(it.second) }
 
+    @Volatile
+    var lastDiagnosticSummary: String = "Ожидание первого кадра"
+        private set
+
     fun detect(bitmap: Bitmap): List<Detection> {
         val found = mutableListOf<Detection>()
+        val report = mutableListOf<String>()
         val zones = listOf(
             // Table cards are face-up in the upper-middle band; stop before their inverted lower index.
-            Triple("table", (bitmap.height * 0.18f).toInt(), (bitmap.height * 0.40f).toInt()),
-            Triple("hand", (bitmap.height * 0.62f).toInt(), (bitmap.height * 0.92f).toInt())
+            Triple("стол", (bitmap.height * 0.18f).toInt(), (bitmap.height * 0.40f).toInt()),
+            Triple("рука", (bitmap.height * 0.62f).toInt(), (bitmap.height * 0.92f).toInt())
         )
         zones.forEach { (zone, top, bottom) ->
             val blobs = Ink.values().flatMap { ink -> extract(bitmap, ink, top, bottom) }
             val ranks = mergeTenDigits(blobs.filter { isRankSize(it, zone, bitmap) })
             val suits = blobs.filter { isSuitSize(it, zone, bitmap) }
+            var rankMatches = 0
+            var suitMatches = 0
             ranks.forEach rankLoop@ { rankBlob ->
                 val rankMatch = classifyRank(rankBlob) ?: return@rankLoop
+                rankMatches++
                 val suitMatch = findSuit(rankBlob, suits, zone) ?: return@rankLoop
+                suitMatches++
                 val confidence = (rankMatch.score * 0.55 + suitMatch.score * 0.45).coerceIn(0.0, 1.0)
                 found.add(Detection(Card(rankMatch.rank, suitMatch.suit), zone, rankBlob.left, rankBlob.top, confidence))
             }
+            report.add("$zone: компонентов ${blobs.size}, кандидатов ранга ${ranks.size}, рангов ${rankMatches}, мастей ${suits.size}, полных карт ${suitMatches}")
         }
+        lastDiagnosticSummary = report.joinToString(" • ")
         return found.distinctBy { "${it.zone}:${it.card}:${it.x / 8}" }
     }
 
