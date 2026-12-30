@@ -10,22 +10,19 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Rect
 import android.os.Build
 import android.os.IBinder
 import com.durakhelper.ai.model.Card
+import com.durakhelper.ai.model.Rank
 import com.durakhelper.ai.model.Suit
-import com.durakhelper.ai.vision.OcrCardParser
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
-/** Analysis is deliberately independent of OverlayService. */
+/** Independent worker: closing the floating UI does not stop recognition. */
 class AnalysisService : Service() {
-    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-    private var recognitionBusy = false
+    private var busy = false
     private var lastFrameAt = 0L
 
     private val frameReceiver = object : BroadcastReceiver() {
@@ -34,9 +31,9 @@ class AnalysisService : Service() {
                 ScreenCaptureService.ACTION_FRAME -> {
                     val prefs = getSharedPreferences(OverlayService.PREFS_NAME, Context.MODE_PRIVATE)
                     if (!prefs.getBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)) return
-                    if (recognitionBusy || System.currentTimeMillis() - lastFrameAt < 900L) return
+                    if (busy || System.currentTimeMillis() - lastFrameAt < 800L) return
                     val path = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_PATH) ?: return
-                    val bitmap = BitmapFactory.decodeFile(path) ?: return
+                    val bitmap = android.graphics.BitmapFactory.decodeFile(path) ?: return
                     lastFrameAt = System.currentTimeMillis()
                     analyze(bitmap)
                 }
@@ -79,8 +76,7 @@ class AnalysisService : Service() {
         }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, channelId)
         else @Suppress("DEPRECATION") Notification.Builder(this)
-        val notification = builder
-            .setContentTitle("Durak Helper AI")
+        val notification = builder.setContentTitle("Durak Helper AI")
             .setContentText("Анализ игрового экрана работает")
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setOngoing(true)
@@ -93,64 +89,42 @@ class AnalysisService : Service() {
     }
 
     private fun analyze(bitmap: Bitmap) {
-        recognitionBusy = true
+        busy = true
         val prefs = getSharedPreferences(OverlayService.PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(OverlayService.KEY_ANALYSIS_STATUS, "Читаю игровое поле…").apply()
-        recognizer.process(InputImage.fromBitmap(bitmap, 0))
-            .addOnSuccessListener { result ->
-                val handCards = linkedSetOf<Card>()
-                val tableCards = linkedSetOf<Card>()
-                val debug = mutableListOf<String>()
-                val lines = result.textBlocks.flatMap { it.lines }
-                lines.forEach lineLoop@ { line ->
-                    val bounds = line.boundingBox ?: return@lineLoop
-                    val centerY = bounds.centerY()
-                    val zone = when {
-                        centerY >= bitmap.height * 0.58f && centerY <= bitmap.height * 0.94f -> "hand"
-                        centerY >= bitmap.height * 0.18f && centerY < bitmap.height * 0.58f -> "table"
-                        else -> null
-                    } ?: return@lineLoop
-                    val rank = OcrCardParser.parseRank(line.text) ?: return@lineLoop
-                    val suit = SuitGlyphRecognizer.classify(bitmap, bounds)
-                    debug.add("${line.text.take(8)}@${bounds.centerX()},$centerY:${rank.label}/${suit?.symbol ?: "?"}")
-                    if (suit != null) {
-                        val card = Card(rank, suit)
-                        if (zone == "hand") handCards.add(card) else tableCards.add(card)
-                    }
-                }
-                val allCards = (handCards + tableCards).distinct()
-                val scanned = prefs.getInt(OverlayService.KEY_FRAMES_SCANNED, 0) + 1
-                val statusText = when {
-                    allCards.isNotEmpty() -> "Рука: ${handCards.size} • стол: ${tableCards.size}"
-                    debug.isNotEmpty() -> "Достоинства видны: ${debug.size}, масти не подтверждены"
-                    lines.isNotEmpty() -> "Экран получен, но ранги карт не прочитаны"
-                    else -> "Кадр получен, текстовых областей нет"
-                }
-                prefs.edit()
-                    .putString(OverlayService.KEY_SCREEN_CARDS, allCards.joinToString(",") { it.toString() })
-                    .putString(OverlayService.KEY_SCREEN_HAND, handCards.joinToString(",") { it.toString() })
-                    .putString(OverlayService.KEY_SCREEN_TABLE, tableCards.joinToString(",") { it.toString() })
-                    .putString(OverlayService.KEY_OCR_DEBUG, debug.take(12).joinToString(" | "))
-                    .putInt(OverlayService.KEY_FRAMES_SCANNED, scanned)
-                    .putString(OverlayService.KEY_ANALYSIS_STATUS, "Кадр $scanned • $statusText")
-                    .apply()
-                sendBroadcast(Intent(OverlayService.ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
+        prefs.edit().putString(OverlayService.KEY_ANALYSIS_STATUS, "Ищу изображения карт…").apply()
+        val result = runCatching { CardPixelRecognizer.detect(bitmap) }
+        result.onSuccess { detections ->
+            val hand = detections.filter { it.zone == "hand" }.map { it.card }.distinct()
+            val table = detections.filter { it.zone == "table" }.map { it.card }.distinct()
+            val debug = detections.take(12).joinToString(" | ") {
+                "${it.card}@${it.x},${it.y} (${(it.confidence * 100).toInt()}%)"
             }
-            .addOnFailureListener { error ->
-                prefs.edit()
-                    .putString(OverlayService.KEY_ANALYSIS_STATUS, "Ошибка OCR: ${error.localizedMessage ?: "unknown"}")
-                    .apply()
-                sendBroadcast(Intent(OverlayService.ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
+            val scanned = prefs.getInt(OverlayService.KEY_FRAMES_SCANNED, 0) + 1
+            val statusText = when {
+                hand.isNotEmpty() || table.isNotEmpty() -> "Рука: ${hand.size} • стол: ${table.size}"
+                else -> "Кадр получен, карты не подтверждены"
             }
-            .addOnCompleteListener {
-                bitmap.recycle()
-                recognitionBusy = false
-            }
+            prefs.edit()
+                .putString(OverlayService.KEY_SCREEN_CARDS, (hand + table).distinct().joinToString(",") { it.toString() })
+                .putString(OverlayService.KEY_SCREEN_HAND, hand.joinToString(",") { it.toString() })
+                .putString(OverlayService.KEY_SCREEN_TABLE, table.joinToString(",") { it.toString() })
+                .putString(OverlayService.KEY_OCR_DEBUG, debug)
+                .putInt(OverlayService.KEY_FRAMES_SCANNED, scanned)
+                .putString(OverlayService.KEY_ANALYSIS_STATUS, "Кадр $scanned • $statusText")
+                .apply()
+            sendBroadcast(Intent(OverlayService.ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
+        }.onFailure { error ->
+            prefs.edit().putString(
+                OverlayService.KEY_ANALYSIS_STATUS,
+                "Ошибка анализа: ${error.localizedMessage ?: "unknown"}"
+            ).apply()
+        }
+        bitmap.recycle()
+        busy = false
     }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(frameReceiver) }
-        runCatching { recognizer.close() }
         super.onDestroy()
     }
 
@@ -159,254 +133,351 @@ class AnalysisService : Service() {
     }
 }
 
-private object SuitGlyphRecognizer {
-    private const val GRID = 20
+private object CardPixelRecognizer {
+    private const val GRID = 24
+    private enum class Ink { RED, BLACK }
+    private data class Blob(
+        val left: Int, val top: Int, val width: Int, val height: Int,
+        val mask: BooleanArray, val ink: Ink, val area: Int
+    )
+    data class Detection(val card: Card, val zone: String, val x: Int, val y: Int, val confidence: Double)
+    private data class RankMatch(val rank: Rank, val score: Double)
+    private data class SuitMatch(val suit: Suit, val score: Double)
 
-    fun classify(bitmap: Bitmap, rankBox: Rect): Suit? {
-        if (rankBox.width() <= 0 || rankBox.height() <= 0) return null
-        val h = rankBox.height().coerceIn(18, 180)
-        val isRed = rankIsRed(bitmap, rankBox)
-        val candidateRects = listOf(
-            Rect(
-                rankBox.left - h / 5,
-                rankBox.bottom - h / 12,
-                rankBox.right + h / 2,
-                rankBox.bottom + h
-            ),
-            Rect(
-                rankBox.right - h / 12,
-                rankBox.top + h / 5,
-                rankBox.right + h,
-                rankBox.bottom + h / 2
-            )
+    private val rankTemplates: List<Pair<Rank, List<String>>> = listOf(
+        Rank.ACE to listOf(
+            "........................","........................","..............#.........",
+            ".........######.........","............#...........","............##..........",
+            "............##..........","............##..........","............##..........",
+            "............##..........","............##..........",".............#..........",
+            ".............#..........",".............#..........",".............##.........",
+            ".............##.........",".............##.........",".............##.........",
+            ".............##.........",".............##.........","..............#.........",
+            "..............#.........","........................","........................"
+        ),
+        Rank.JACK to listOf(
+            "........................","........................","..........###...........",
+            "........######..........","........##..##..........","........###.##..........",
+            ".........##..##.........",".........##..##.........",".........##..##.........",
+            ".........##..##.........",".........##..##.........",".........##.###.........",
+            ".........#####..........",".........##..##.........",".........##..##.........",
+            ".........##..##.........",".........##..##.........",".........##..##.........",
+            ".........##..##.........",".........##..##.........",".........##..##.........",
+            "..........#####.........","........................","........................"
+        ),
+        Rank.NINE to listOf(
+            "........................","........................","...........###..........",
+            "..........#####.........",".........###.##.........",".........##..##.........",
+            ".........##..##.........",".........##..##.........",".........###.##.........",
+            ".........###.##.........",".........###.##.........",".........###.##.........",
+            "..........##.##.........","..........#####.........","...........####.........",
+            ".............##.........",".............##.........","..........#..##.........",
+            "..........##.##.........","..........##.##.........","..........##.##.........",
+            "..........#####.........","........................","........................"
+        ),
+        Rank.NINE to listOf(
+            "........................","........................","...........##...........",
+            "..........#####.........","..........#..##.........",".........##..##.........",
+            ".........##..##.........",".........##...#.........",".........##...#.........",
+            ".........##...#.........","..........#...#.........","..........#...#.........",
+            "..........#..##.........","..........#####.........","...........#..#.........",
+            "..............#.........","..............#.........","..............#.........",
+            "..........##..#.........","..........##..#.........","..........##..#.........",
+            "..........#####.........","........................","........................"
+        ),
+        Rank.TEN to listOf(
+            "........................","........................","..........#.............",
+            ".........##..####.......",".......####..#..#.......",".........##.##..#.......",
+            ".........##.##..#.......",".........##.##..#.......",".........##.##..#.......",
+            ".........##.##..#.......",".........##.##..#.......",".........##.#...#.......",
+            ".........##.#...#.......",".........#..#...#.......",".........#..#...#.......",
+            ".........#..#...#.......",".........#..#..##.......",".........#..#..##.......",
+            ".........#..#..##.......",".........#..#..##.......",".........#..#..#........",
+            "........##..####........","........................","........................"
+        ),
+        Rank.KING to listOf(
+            "........................","........................","..........##............",
+            "..........##...#........","..........##..##........","..........##..##........",
+            "..........##.##.........","..........##.##.........","..........#.##..........",
+            "..........#.##..........","..........#.#...........","..........###...........",
+            ".........####...........",".........##.#...........",".........##.#...........",
+            ".........##.##..........",".........##.##..........",".........#..##..........",
+            ".........#..##..........",".........#..##..........","........##...#..........",
+            "........##...##.........","........................","........................"
+        ),
+        Rank.QUEEN to listOf(
+            "........................","........................","............#...........",
+            "........#####...........",".........#..#...........",".........#..#...........",
+            ".........#..#...........",".........#..#...........",".........#..#...........",
+            ".........#..##..........",".........##.##..........",".........##.##..........",
+            ".........##.##..........",".........##..#..........","..........#..#..........",
+            "..........#..#..........","..........#..#..........","..........#..#..........",
+            "..........#..##.........","..........#..##.........",".........######.........",
+            ".........##...#.........","........................","........................"
         )
-        val allowed = if (isRed) listOf(Suit.HEARTS, Suit.DIAMONDS)
-        else listOf(Suit.SPADES, Suit.CLUBS)
+    )
 
-        return candidateRects.mapNotNull { rect ->
-            val component = largestInkComponent(bitmap, rect, isRed) ?: return@mapNotNull null
-            val normalized = normalize(component)
-            allowed.map { suit -> suit to similarity(normalized, template(suit)) }
-        }.flatten()
-            .groupBy({ it.first }, { it.second })
-            .mapValues { (_, scores) -> scores.maxOrNull() ?: 0f }
-            .entries
-            .sortedByDescending { it.value }
-            .let { ranked ->
-                val best = ranked.firstOrNull() ?: return null
-                val second = ranked.getOrNull(1)?.value ?: 0f
-                if (best.value < 0.34f || best.value - second < 0.055f) null else best.key
+    private val suitTemplates: List<Pair<Suit, List<String>>> = listOf(
+        Suit.CLUBS to listOf(
+            "........................","........................","..........##............",
+            ".........#####..........","........#######.........","........#######.........",
+            "........#######.........","........#######.........",".........#####..........",
+            "..........###...####....",".....##....##..######...","...######..#...######...",
+            "...#######.##########...","..#########.#.#######...","..########..#..######...",
+            "...######...#...####....","....####....#...........","...........###..........",
+            "...........###..........","...........####.........","..........######........",
+            "..........#####.#.......","........................","........................"
+        ),
+        Suit.HEARTS to listOf(
+            "........................","........................","........................",
+            "................###.....","......###......######...","....#######..########...",
+            "...#########.#########..","...###################..","..####################..",
+            "..####################..","...###################..","...##################...",
+            "....#################...",".....###############....","......############......",
+            "........#########.......",".........#######........","..........#####.........",
+            "...........####.........","............##..........","........................",
+            "........................","........................","........................"
+        ),
+        Suit.DIAMONDS to listOf(
+            "........................","........................","............#...........",
+            "...........###..........","...........###..........","..........#####.........",
+            "..........#####.........","........#########.......","........##########......",
+            ".......############.....",".....###############....","...###################..",
+            "..####################..","...###################..",".....###############....",
+            ".......############.....",".......###########......","........#########.......",
+            "..........######........","..........#####.........","...........####.........",
+            "...........###..........","........................","........................"
+        ),
+        Suit.SPADES to listOf(
+            "........................","........................","........................",
+            "...........##...........","...........###..........","..........####..........",
+            ".........######.........","........########........","......############......",
+            ".....##############.....","....################....","...##################...",
+            "...##################...","..###################...","..###################...",
+            "...#########.########...","....######.##.######....",".....###...##..####.....",
+            "..........###...........","..........####..........",".........######.........",
+            ".......###...###........","........................","........................"
+        )
+    )
+
+    private fun template(rows: List<String>): BooleanArray =
+        BooleanArray(GRID * GRID) { i -> rows[i / GRID].getOrElse(i % GRID) { '.' } == '#' }
+
+    private val rankMasks = rankTemplates.map { it.first to template(it.second) }
+    private val suitMasks = suitTemplates.map { it.first to template(it.second) }
+
+    fun detect(bitmap: Bitmap): List<Detection> {
+        val found = mutableListOf<Detection>()
+        val zones = listOf(
+            Triple("table", (bitmap.height * 0.18f).toInt(), (bitmap.height * 0.58f).toInt()),
+            Triple("hand", (bitmap.height * 0.62f).toInt(), (bitmap.height * 0.92f).toInt())
+        )
+        zones.forEach { (zone, top, bottom) ->
+            val blobs = Ink.values().flatMap { ink -> extract(bitmap, ink, top, bottom) }
+            val ranks = mergeTenDigits(blobs.filter { isRankSize(it, zone, bitmap) })
+            val suits = blobs.filter { isSuitSize(it, zone, bitmap) }
+            ranks.forEach { rankBlob ->
+                val rankMatch = classifyRank(rankBlob) ?: return@forEach
+                val suitMatch = findSuit(rankBlob, suits, zone) ?: return@forEach
+                val confidence = (rankMatch.score * 0.55 + suitMatch.score * 0.45).coerceIn(0.0, 1.0)
+                found.add(Detection(Card(rankMatch.rank, suitMatch.suit), zone, rankBlob.left, rankBlob.top, confidence))
             }
-    }
-
-    private fun rankIsRed(bitmap: Bitmap, box: Rect): Boolean {
-        val safe = clipped(box, bitmap) ?: return false
-        val pixels = IntArray(safe.width() * safe.height())
-        bitmap.getPixels(pixels, 0, safe.width(), safe.left, safe.top, safe.width(), safe.height())
-        var red = 0
-        var dark = 0
-        pixels.forEach { color ->
-            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
-            if (r > 115 && r > g * 1.22 && r > b * 1.18) red++
-            if (r < 105 && g < 105 && b < 105) dark++
         }
-        return red > dark
+        return found.distinctBy { "${it.zone}:${it.card}:${it.x / 8}" }
     }
 
-    private data class Component(val width: Int, val height: Int, val mask: BooleanArray)
-
-    private fun largestInkComponent(bitmap: Bitmap, requested: Rect, red: Boolean): Component? {
-        val rect = clipped(requested, bitmap) ?: return null
-        if (rect.width() < 8 || rect.height() < 8) return null
-        val width = rect.width()
-        val height = rect.height()
+    private fun extract(bitmap: Bitmap, ink: Ink, top: Int, bottom: Int): List<Blob> {
+        val width = bitmap.width
+        val height = (bottom - top).coerceAtLeast(1)
         val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, rect.left, rect.top, width, height)
-        val ink = BooleanArray(pixels.size) { index ->
-            val color = pixels[index]
-            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
-            if (red) r > 120 && r > g * 1.22 && r > b * 1.18
-            else r < 105 && g < 105 && b < 105
+        bitmap.getPixels(pixels, 0, width, 0, top, width, height)
+        val mask = BooleanArray(pixels.size) { i ->
+            val c = pixels[i]
+            val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+            if (ink == Ink.RED) r > 120 && r > g * 1.18 && r > b * 1.15
+            else r < 110 && g < 110 && b < 110
         }
-        val visited = BooleanArray(ink.size)
-        var bestIndices = IntArray(0)
-        var bestLeft = 0; var bestTop = 0; var bestRight = 0; var bestBottom = 0
-        val queue = IntArray(ink.size)
-        for (start in ink.indices) {
-            if (!ink[start] || visited[start]) continue
+        val visited = BooleanArray(mask.size)
+        val queue = IntArray(mask.size)
+        val out = mutableListOf<Blob>()
+        for (start in mask.indices) {
+            if (!mask[start] || visited[start]) continue
             var head = 0; var tail = 0
             queue[tail++] = start
             visited[start] = true
-            var left = width; var top = height; var right = 0; var bottom = 0
+            var left = width; var right = 0; var yTop = height; var yBottom = 0
             while (head < tail) {
-                val idx = queue[head++]
-                val x = idx % width; val y = idx / width
+                val index = queue[head++]
+                val x = index % width
+                val y = index / width
                 if (x < left) left = x
                 if (x > right) right = x
-                if (y < top) top = y
-                if (y > bottom) bottom = y
-                val neighbors = intArrayOf(
-                    if (x > 0) idx - 1 else -1,
-                    if (x + 1 < width) idx + 1 else -1,
-                    if (y > 0) idx - width else -1,
-                    if (y + 1 < height) idx + width else -1
-                )
-                neighbors.forEach { next ->
-                    if (next >= 0 && ink[next] && !visited[next]) {
+                if (y < yTop) yTop = y
+                if (y > yBottom) yBottom = y
+                for (dy in -1..1) for (dx in -1..1) {
+                    if (dx == 0 && dy == 0) continue
+                    val nx = x + dx; val ny = y + dy
+                    if (nx !in 0 until width || ny !in 0 until height) continue
+                    val next = ny * width + nx
+                    if (mask[next] && !visited[next]) {
                         visited[next] = true
                         queue[tail++] = next
                     }
                 }
             }
-            val boxW = right - left + 1
-            val boxH = bottom - top + 1
-            if (tail in 18..(width * height / 3) && boxW >= 5 && boxH >= 5 && tail > bestIndices.size) {
-                bestIndices = queue.copyOfRange(0, tail)
-                bestLeft = left; bestTop = top; bestRight = right; bestBottom = bottom
+            val bw = right - left + 1
+            val bh = yBottom - yTop + 1
+            if (tail < 60 || bw < 5 || bh < 8 || tail > width * height / 8) continue
+            val cropped = BooleanArray(bw * bh)
+            for (i in 0 until tail) {
+                val index = queue[i]
+                val x = index % width - left
+                val y = index / width - yTop
+                cropped[y * bw + x] = true
             }
+            out.add(Blob(left, yTop + top, bw, bh, cropped, ink, tail))
         }
-        if (bestIndices.isEmpty()) return null
-        val outW = bestRight - bestLeft + 1
-        val outH = bestBottom - bestTop + 1
-        val out = BooleanArray(outW * outH)
-        bestIndices.forEach { idx ->
-            val x = idx % width - bestLeft
-            val y = idx / width - bestTop
-            out[y * outW + x] = true
-        }
-        return Component(outW, outH, out)
+        return out
     }
 
-    private fun clipped(rect: Rect, bitmap: Bitmap): Rect? {
-        val safe = Rect(rect)
-        if (!safe.intersect(0, 0, bitmap.width, bitmap.height)) return null
-        return safe
+    private fun isRankSize(blob: Blob, zone: String, bitmap: Bitmap): Boolean {
+        val minH = if (zone == "hand") bitmap.height * 0.043f else bitmap.height * 0.022f
+        val maxH = if (zone == "hand") bitmap.height * 0.090f else bitmap.height * 0.060f
+        val aspect = blob.width.toFloat() / blob.height
+        return blob.height in minH.toInt()..maxH.toInt() &&
+            blob.width >= bitmap.width * 0.014f &&
+            blob.width <= bitmap.width * 0.115f &&
+            aspect in 0.16f..0.78f && blob.area >= 180
     }
 
-    private fun normalize(component: Component): BooleanArray {
-        val result = BooleanArray(GRID * GRID)
-        val scale = minOf((GRID - 4f) / component.width, (GRID - 4f) / component.height)
-        val drawW = (component.width * scale).toInt().coerceAtLeast(1)
-        val drawH = (component.height * scale).toInt().coerceAtLeast(1)
-        val offsetX = (GRID - drawW) / 2
-        val offsetY = (GRID - drawH) / 2
-        for (y in 0 until drawH) for (x in 0 until drawW) {
-            val sx = ((x + 0.5f) / drawW * component.width).toInt().coerceIn(0, component.width - 1)
-            val sy = ((y + 0.5f) / drawH * component.height).toInt().coerceIn(0, component.height - 1)
-            if (component.mask[sy * component.width + sx]) result[(offsetY + y) * GRID + offsetX + x] = true
+    private fun isSuitSize(blob: Blob, zone: String, bitmap: Bitmap): Boolean {
+        val minH = if (zone == "hand") bitmap.height * 0.025f else bitmap.height * 0.010f
+        val maxH = if (zone == "hand") bitmap.height * 0.065f else bitmap.height * 0.040f
+        val aspect = blob.width.toFloat() / blob.height
+        return blob.height in minH.toInt()..maxH.toInt() &&
+            blob.width >= bitmap.width * 0.025f &&
+            blob.width <= bitmap.width * 0.13f &&
+            aspect in 0.55f..1.45f && blob.area >= 180
+    }
+
+    private fun mergeTenDigits(source: List<Blob>): List<Blob> {
+        val sorted = source.sortedBy { it.left }
+        val used = BooleanArray(sorted.size)
+        val result = mutableListOf<Blob>()
+        sorted.indices.forEach { index ->
+            if (used[index]) return@forEach
+            val group = mutableListOf(sorted[index])
+            used[index] = true
+            var changed = true
+            while (changed) {
+                changed = false
+                val left = group.minOf { it.left }
+                val top = group.minOf { it.top }
+                val right = group.maxOf { it.left + it.width }
+                val bottom = group.maxOf { it.top + it.height }
+                for (j in sorted.indices) {
+                    if (used[j]) continue
+                    val candidate = sorted[j]
+                    if (candidate.ink != group.first().ink) continue
+                    val overlap = (min(bottom, candidate.top + candidate.height) - max(top, candidate.top)).coerceAtLeast(0)
+                    val minHeight = min(bottom - top, candidate.height).coerceAtLeast(1)
+                    val gap = max(0, max(left - (candidate.left + candidate.width), candidate.left - right))
+                    if (overlap.toFloat() / minHeight > 0.75f &&
+                        gap < group.first().height * 0.08f &&
+                        abs(candidate.top - top) < group.first().height * 0.015f &&
+                        abs(candidate.height - group.first().height) < group.first().height * 0.02f
+                    ) {
+                        group.add(candidate)
+                        used[j] = true
+                        changed = true
+                        break
+                    }
+                }
+            }
+            if (group.size == 1) result.add(group.first()) else result.add(combine(group))
         }
         return result
     }
 
-    // Actual silhouettes sampled from the player's supplied game screenshots.
-    // They match this game's printed pips far better than generic vector suit icons.
-    private val sampledTemplates = mapOf(
-        Suit.HEARTS to listOf(
-            "....................",
-            "....................",
-            "....................",
-            ".....##.....####....",
-            "...######..######...",
-            "..################..",
-            "..################..",
-            "..################..",
-            "..###############...",
-            "...##############...",
-            "....############....",
-            "......########......",
-            ".......######.......",
-            "........#####.......",
-            ".........###........",
-            "..........#.........",
-            "....................",
-            "....................",
-            "....................",
-            "...................."
-        ),
-        Suit.DIAMONDS to listOf(
-            "....................",
-            "....................",
-            ".........##.........",
-            "........###.........",
-            "........####........",
-            ".......######.......",
-            "......########......",
-            ".....##########.....",
-            "...##############...",
-            "..################..",
-            "...##############...",
-            "....###########.....",
-            "......########......",
-            ".......######.......",
-            "........####........",
-            ".........###........",
-            ".........##.........",
-            "....................",
-            "....................",
-            "...................."
-        ),
-        Suit.SPADES to listOf(
-            "....................",
-            "....................",
-            "....................",
-            ".........##.........",
-            "........####........",
-            ".......######.......",
-            "......########......",
-            ".....##########.....",
-            "....############....",
-            "...##############...",
-            "...##############...",
-            "...##############...",
-            "...######..######...",
-            "....####.#..####....",
-            ".........##.........",
-            "........####........",
-            ".......######.......",
-            "......#......#......",
-            "....................",
-            "...................."
-        ),
-        Suit.CLUBS to listOf(
-            "....................",
-            "....................",
-            ".......###..........",
-            "......#####.........",
-            "......######........",
-            "......######........",
-            ".......####.........",
-            "........##...###....",
-            "...###...#..#####...",
-            "..#####..#.######...",
-            "..###############...",
-            "..######.#..#####...",
-            "..#####..#...##.....",
-            "....##...#..........",
-            ".........##.........",
-            ".........###........",
-            "........####........",
-            "........#...........",
-            "....................",
-            "...................."
-        )
-    )
-
-    private fun template(suit: Suit): BooleanArray {
-        val rows = sampledTemplates.getValue(suit)
-        return BooleanArray(GRID * GRID) { index ->
-            val y = index / GRID
-            val x = index % GRID
-            rows[y].getOrElse(x) { '.' } == '#'
+    private fun combine(group: List<Blob>): Blob {
+        val left = group.minOf { it.left }
+        val top = group.minOf { it.top }
+        val right = group.maxOf { it.left + it.width }
+        val bottom = group.maxOf { it.top + it.height }
+        val width = right - left
+        val height = bottom - top
+        val mask = BooleanArray(width * height)
+        group.forEach { blob ->
+            for (y in 0 until blob.height) for (x in 0 until blob.width) {
+                if (blob.mask[y * blob.width + x]) {
+                    mask[(blob.top - top + y) * width + blob.left - left + x] = true
+                }
+            }
         }
+        return Blob(left, top, width, height, mask, group.first().ink, group.sumOf { it.area })
     }
 
-    private fun similarity(a: BooleanArray, b: BooleanArray): Float {
+    private fun normalize(blob: Blob): BooleanArray {
+        val result = BooleanArray(GRID * GRID)
+        val scale = min((GRID - 4f) / blob.width, (GRID - 4f) / blob.height)
+        val drawW = (blob.width * scale).toInt().coerceAtLeast(1)
+        val drawH = (blob.height * scale).toInt().coerceAtLeast(1)
+        val offsetX = (GRID - drawW) / 2
+        val offsetY = (GRID - drawH) / 2
+        for (y in 0 until drawH) for (x in 0 until drawW) {
+            val sx = ((x + 0.5f) / drawW * blob.width).toInt().coerceIn(0, blob.width - 1)
+            val sy = ((y + 0.5f) / drawH * blob.height).toInt().coerceIn(0, blob.height - 1)
+            if (blob.mask[sy * blob.width + sx]) result[(offsetY + y) * GRID + offsetX + x] = true
+        }
+        return result
+    }
+
+    private fun similarity(a: BooleanArray, b: BooleanArray): Double {
         var intersection = 0
         var union = 0
         for (i in a.indices) {
             if (a[i] || b[i]) union++
             if (a[i] && b[i]) intersection++
         }
-        return if (union == 0) 0f else intersection.toFloat() / union
+        return if (union == 0) 0.0 else intersection.toDouble() / union
+    }
+
+    private fun classifyRank(blob: Blob): RankMatch? {
+        val normalized = normalize(blob)
+        val ranked = rankMasks.map { (rank, mask) -> RankMatch(rank, similarity(normalized, mask)) }
+            .sortedByDescending { it.score }
+        val best = ranked.firstOrNull() ?: return null
+        val second = ranked.getOrNull(1)?.score ?: 0.0
+        if (best.score < 0.46 || best.score - second < 0.025) return null
+        return best
+    }
+
+    private fun findSuit(rank: Blob, candidates: List<Blob>, zone: String): SuitMatch? {
+        val minTop = rank.top + rank.height - rank.height * 0.08f
+        val maxTop = rank.top + rank.height + rank.height * 0.92f
+        val minLeft = rank.left - rank.height * 0.30f
+        val maxRight = rank.left + rank.width + rank.height * 0.35f
+        val local = candidates.filter {
+            it.ink == rank.ink &&
+                it.top >= minTop && it.top <= maxTop &&
+                it.left >= minLeft && it.left <= maxRight
+        }
+        val allowed = if (rank.ink == Ink.RED) listOf(Suit.HEARTS, Suit.DIAMONDS)
+        else listOf(Suit.CLUBS, Suit.SPADES)
+        val ranked = local.mapNotNull { blob ->
+            val n = normalize(blob)
+            val scores = suitMasks.filter { it.first in allowed }
+                .map { SuitMatch(it.first, similarity(n, it.second)) }
+                .sortedByDescending { it.score }
+            val best = scores.firstOrNull() ?: return@mapNotNull null
+            val dx = abs((blob.left + blob.width / 2f) - (rank.left + rank.width / 2f))
+            val dy = abs(blob.top - (rank.top + rank.height))
+            val locationPenalty = (dx / rank.height) * 0.001 + (dy / rank.height) * 0.0005
+            best.copy(score = best.score - locationPenalty)
+        }.sortedByDescending { it.score }
+        val best = ranked.firstOrNull() ?: return null
+        val second = ranked.getOrNull(1)?.score ?: 0.0
+        if (best.score < 0.52 || best.score - second < 0.025) return null
+        return best
     }
 }
