@@ -113,6 +113,10 @@ class OverlayService : Service() {
         header.addView(actionText("–", "Свернуть", Color.rgb(43, 52, 70)) { collapse() },
             LinearLayout.LayoutParams(dp(38), dp(34)).apply { marginEnd = dp(6) })
         header.addView(actionText("×", "Полностью закрыть плашку", Color.rgb(110, 42, 54)) {
+            if (attached) {
+                runCatching { windowManager.removeView(root) }
+                attached = false
+            }
             stopSelf()
         }, LinearLayout.LayoutParams(dp(38), dp(34)))
         panel.addView(header)
