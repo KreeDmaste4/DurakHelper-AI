@@ -8,18 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
-import android.graphics.Bitmap
-import android.graphics.Rect
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.BitmapFactory
-import android.content.BroadcastReceiver
-import android.content.IntentFilter
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.durakhelper.ai.vision.OcrCardParser
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -61,96 +52,6 @@ class OverlayService : Service() {
     private var downY = 0f
     private var startX = 0
     private var startY = 0
-    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-    private var recognitionBusy = false
-    private var lastOcrAt = 0L
-    private val frameReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != ScreenCaptureService.ACTION_FRAME) return
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (!prefs.getBoolean(KEY_ANALYSIS_ENABLED, false) || recognitionBusy) return
-            val now = System.currentTimeMillis()
-            if (now - lastOcrAt < 1200L) return
-            val path = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_PATH) ?: return
-            val bitmap = BitmapFactory.decodeFile(path) ?: return
-            lastOcrAt = now
-            recognitionBusy = true
-            prefs.edit().putString(KEY_ANALYSIS_STATUS, "Сканирую область карт…").apply()
-
-            // Read the full portrait frame, but accept rank OCR only from the
-            // two card zones: middle table and lower player's hand.
-            recognizer.process(InputImage.fromBitmap(bitmap, 0))
-                .addOnSuccessListener { result ->
-                    val handCards = linkedSetOf<Card>()
-                    val tableCards = linkedSetOf<Card>()
-                    val debug = mutableListOf<String>()
-                    val lines = result.textBlocks.flatMap { it.lines }
-                    // OCR sometimes returns a full rank+suit token; preserve it as a fallback.
-                    val directCards = OcrCardParser.parseLines(lines.map { it.text })
-                    lines.forEach lineLoop@ { line ->
-                        val bounds = line.boundingBox ?: return@lineLoop
-                        val centerY = bounds.centerY()
-                        val zone = when {
-                            centerY >= bitmap.height * 0.58f && centerY <= bitmap.height * 0.94f -> "hand"
-                            centerY >= bitmap.height * 0.18f && centerY < bitmap.height * 0.58f -> "table"
-                            else -> null
-                        } ?: return@lineLoop
-                        val rank = OcrCardParser.parseRank(line.text) ?: return@lineLoop
-                        val suit = SuitGlyphRecognizer.classify(bitmap, bounds)
-                        debug.add("${line.text.take(8)}@${bounds.centerX()},${centerY}:${rank.label}/${suit?.symbol ?: "?"}")
-                        if (suit != null) {
-                            val card = Card(rank, suit)
-                            if (zone == "hand") handCards.add(card) else tableCards.add(card)
-                        }
-                    }
-                    directCards.forEach { card ->
-                        // Direct symbol OCR is only used when its text box is located in a card zone.
-                        val matchingLine = lines.firstOrNull { line ->
-                            OcrCardParser.parse(line.text).contains(card) && line.boundingBox?.centerY()?.let { y ->
-                                y >= bitmap.height * 0.18f && y <= bitmap.height * 0.94f
-                            } == true
-                        }
-                        val y = matchingLine?.boundingBox?.centerY() ?: return@forEach
-                        if (y >= bitmap.height * 0.58f) handCards.add(card) else tableCards.add(card)
-                    }
-                    val allCards = (handCards + tableCards).distinct()
-                    val scanned = prefs.getInt(KEY_FRAMES_SCANNED, 0) + 1
-                    val handRankCount = debug.count { it.substringAfterLast(":").contains("/") }
-                    val statusText = when {
-                        allCards.isNotEmpty() -> "Рука: ${handCards.size} • стол: ${tableCards.size}"
-                        debug.isNotEmpty() -> "Углы найдены: ${debug.size} • масть не распознана"
-                        else -> "OCR не нашёл достоинства в игровых зонах"
-                    }
-                    prefs.edit()
-                        .putString(KEY_SCREEN_CARDS, allCards.joinToString(",") { it.toString() })
-                        .putString(KEY_SCREEN_HAND, handCards.joinToString(",") { it.toString() })
-                        .putString(KEY_SCREEN_TABLE, tableCards.joinToString(",") { it.toString() })
-                        .putString(KEY_OCR_DEBUG, debug.take(10).joinToString(" | "))
-                        .putInt(KEY_FRAMES_SCANNED, scanned)
-                        .putString(KEY_ANALYSIS_STATUS, "Кадр $scanned • $statusText")
-                        .apply()
-                    mainHandler.post { refreshPanel() }
-                }
-                .addOnFailureListener {
-                    prefs.edit().putString(KEY_ANALYSIS_STATUS, "Ошибка распознавания").apply()
-                    mainHandler.post { refreshPanel() }
-                }
-                .addOnCompleteListener {
-                    bitmap.recycle()
-                    recognitionBusy = false
-                }
-        }
-    }
-
-    override fun onCreate() {
-        super.onCreate()
-        val filter = IntentFilter(ScreenCaptureService.ACTION_FRAME)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else {
-            @Suppress("DEPRECATION")
-            registerReceiver(frameReceiver, filter)
-        }
-    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -211,8 +112,8 @@ class OverlayService : Service() {
         header.addView(brand, LinearLayout.LayoutParams(0, dp(38), 1f))
         header.addView(actionText("–", "Свернуть", Color.rgb(43, 52, 70)) { collapse() },
             LinearLayout.LayoutParams(dp(38), dp(34)).apply { marginEnd = dp(6) })
-        header.addView(actionText("×", "Свернуть панель, не останавливая анализ", Color.rgb(110, 42, 54)) {
-            collapse()
+        header.addView(actionText("×", "Полностью закрыть плашку", Color.rgb(110, 42, 54)) {
+            stopSelf()
         }, LinearLayout.LayoutParams(dp(38), dp(34)))
         panel.addView(header)
 
@@ -438,8 +339,15 @@ class OverlayService : Service() {
             return
         }
         prefs.edit().putBoolean(KEY_ANALYSIS_ENABLED, enabled)
-            .putInt(KEY_FRAMES_SCANNED, 0)
-            .putString(KEY_ANALYSIS_STATUS, if (enabled) "Старт" else "Пауза").apply()
+            .putString(KEY_ANALYSIS_STATUS, if (enabled) "Запускаю анализ…" else "Пауза")
+            .apply()
+        if (enabled) {
+            val serviceIntent = Intent(this, AnalysisService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
+        } else {
+            stopService(Intent(this, AnalysisService::class.java))
+        }
         sendBroadcast(Intent(ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
         refreshPanel()
     }
@@ -492,8 +400,6 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(refreshTask)
-        runCatching { unregisterReceiver(frameReceiver) }
-        runCatching { recognizer.close() }
         if (attached) {
             runCatching { windowManager.removeView(root) }
             attached = false
@@ -521,254 +427,3 @@ class OverlayService : Service() {
  * cards are always upright, so only the two predictable corner locations are
  * examined. Suit color narrows the class to red or black before shape matching.
  */
-private object SuitGlyphRecognizer {
-    private const val GRID = 20
-
-    fun classify(bitmap: Bitmap, rankBox: Rect): Suit? {
-        if (rankBox.width() <= 0 || rankBox.height() <= 0) return null
-        val h = rankBox.height().coerceIn(18, 180)
-        val isRed = rankIsRed(bitmap, rankBox)
-        val candidateRects = listOf(
-            Rect(
-                rankBox.left - h / 5,
-                rankBox.bottom - h / 12,
-                rankBox.right + h / 2,
-                rankBox.bottom + h
-            ),
-            Rect(
-                rankBox.right - h / 12,
-                rankBox.top + h / 5,
-                rankBox.right + h,
-                rankBox.bottom + h / 2
-            )
-        )
-        val allowed = if (isRed) listOf(Suit.HEARTS, Suit.DIAMONDS)
-        else listOf(Suit.SPADES, Suit.CLUBS)
-
-        return candidateRects.mapNotNull { rect ->
-            val component = largestInkComponent(bitmap, rect, isRed) ?: return@mapNotNull null
-            val normalized = normalize(component)
-            allowed.map { suit -> suit to similarity(normalized, template(suit)) }
-        }.flatten()
-            .groupBy({ it.first }, { it.second })
-            .mapValues { (_, scores) -> scores.maxOrNull() ?: 0f }
-            .entries
-            .sortedByDescending { it.value }
-            .let { ranked ->
-                val best = ranked.firstOrNull() ?: return null
-                val second = ranked.getOrNull(1)?.value ?: 0f
-                if (best.value < 0.34f || best.value - second < 0.055f) null else best.key
-            }
-    }
-
-    private fun rankIsRed(bitmap: Bitmap, box: Rect): Boolean {
-        val safe = clipped(box, bitmap) ?: return false
-        val pixels = IntArray(safe.width() * safe.height())
-        bitmap.getPixels(pixels, 0, safe.width(), safe.left, safe.top, safe.width(), safe.height())
-        var red = 0
-        var dark = 0
-        pixels.forEach { color ->
-            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
-            if (r > 115 && r > g * 1.22 && r > b * 1.18) red++
-            if (r < 105 && g < 105 && b < 105) dark++
-        }
-        return red > dark
-    }
-
-    private data class Component(val width: Int, val height: Int, val mask: BooleanArray)
-
-    private fun largestInkComponent(bitmap: Bitmap, requested: Rect, red: Boolean): Component? {
-        val rect = clipped(requested, bitmap) ?: return null
-        if (rect.width() < 8 || rect.height() < 8) return null
-        val width = rect.width()
-        val height = rect.height()
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, rect.left, rect.top, width, height)
-        val ink = BooleanArray(pixels.size) { index ->
-            val color = pixels[index]
-            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
-            if (red) r > 120 && r > g * 1.22 && r > b * 1.18
-            else r < 105 && g < 105 && b < 105
-        }
-        val visited = BooleanArray(ink.size)
-        var bestIndices = IntArray(0)
-        var bestLeft = 0; var bestTop = 0; var bestRight = 0; var bestBottom = 0
-        val queue = IntArray(ink.size)
-        for (start in ink.indices) {
-            if (!ink[start] || visited[start]) continue
-            var head = 0; var tail = 0
-            queue[tail++] = start
-            visited[start] = true
-            var left = width; var top = height; var right = 0; var bottom = 0
-            while (head < tail) {
-                val idx = queue[head++]
-                val x = idx % width; val y = idx / width
-                if (x < left) left = x
-                if (x > right) right = x
-                if (y < top) top = y
-                if (y > bottom) bottom = y
-                val neighbors = intArrayOf(
-                    if (x > 0) idx - 1 else -1,
-                    if (x + 1 < width) idx + 1 else -1,
-                    if (y > 0) idx - width else -1,
-                    if (y + 1 < height) idx + width else -1
-                )
-                neighbors.forEach { next ->
-                    if (next >= 0 && ink[next] && !visited[next]) {
-                        visited[next] = true
-                        queue[tail++] = next
-                    }
-                }
-            }
-            val boxW = right - left + 1
-            val boxH = bottom - top + 1
-            if (tail in 18..(width * height / 3) && boxW >= 5 && boxH >= 5 && tail > bestIndices.size) {
-                bestIndices = queue.copyOfRange(0, tail)
-                bestLeft = left; bestTop = top; bestRight = right; bestBottom = bottom
-            }
-        }
-        if (bestIndices.isEmpty()) return null
-        val outW = bestRight - bestLeft + 1
-        val outH = bestBottom - bestTop + 1
-        val out = BooleanArray(outW * outH)
-        bestIndices.forEach { idx ->
-            val x = idx % width - bestLeft
-            val y = idx / width - bestTop
-            out[y * outW + x] = true
-        }
-        return Component(outW, outH, out)
-    }
-
-    private fun clipped(rect: Rect, bitmap: Bitmap): Rect? {
-        val safe = Rect(rect)
-        if (!safe.intersect(0, 0, bitmap.width, bitmap.height)) return null
-        return safe
-    }
-
-    private fun normalize(component: Component): BooleanArray {
-        val result = BooleanArray(GRID * GRID)
-        val scale = minOf((GRID - 4f) / component.width, (GRID - 4f) / component.height)
-        val drawW = (component.width * scale).toInt().coerceAtLeast(1)
-        val drawH = (component.height * scale).toInt().coerceAtLeast(1)
-        val offsetX = (GRID - drawW) / 2
-        val offsetY = (GRID - drawH) / 2
-        for (y in 0 until drawH) for (x in 0 until drawW) {
-            val sx = ((x + 0.5f) / drawW * component.width).toInt().coerceIn(0, component.width - 1)
-            val sy = ((y + 0.5f) / drawH * component.height).toInt().coerceIn(0, component.height - 1)
-            if (component.mask[sy * component.width + sx]) result[(offsetY + y) * GRID + offsetX + x] = true
-        }
-        return result
-    }
-
-    // Actual silhouettes sampled from the player's supplied game screenshots.
-    // They match this game's printed pips far better than generic vector suit icons.
-    private val sampledTemplates = mapOf(
-        Suit.HEARTS to listOf(
-            "....................",
-            "....................",
-            "....................",
-            ".....##.....####....",
-            "...######..######...",
-            "..################..",
-            "..################..",
-            "..################..",
-            "..###############...",
-            "...##############...",
-            "....############....",
-            "......########......",
-            ".......######.......",
-            "........#####.......",
-            ".........###........",
-            "..........#.........",
-            "....................",
-            "....................",
-            "....................",
-            "...................."
-        ),
-        Suit.DIAMONDS to listOf(
-            "....................",
-            "....................",
-            ".........##.........",
-            "........###.........",
-            "........####........",
-            ".......######.......",
-            "......########......",
-            ".....##########.....",
-            "...##############...",
-            "..################..",
-            "...##############...",
-            "....###########.....",
-            "......########......",
-            ".......######.......",
-            "........####........",
-            ".........###........",
-            ".........##.........",
-            "....................",
-            "....................",
-            "...................."
-        ),
-        Suit.SPADES to listOf(
-            "....................",
-            "....................",
-            "....................",
-            ".........##.........",
-            "........####........",
-            ".......######.......",
-            "......########......",
-            ".....##########.....",
-            "....############....",
-            "...##############...",
-            "...##############...",
-            "...##############...",
-            "...######..######...",
-            "....####.#..####....",
-            ".........##.........",
-            "........####........",
-            ".......######.......",
-            "......#......#......",
-            "....................",
-            "...................."
-        ),
-        Suit.CLUBS to listOf(
-            "....................",
-            "....................",
-            ".......###..........",
-            "......#####.........",
-            "......######........",
-            "......######........",
-            ".......####.........",
-            "........##...###....",
-            "...###...#..#####...",
-            "..#####..#.######...",
-            "..###############...",
-            "..######.#..#####...",
-            "..#####..#...##.....",
-            "....##...#..........",
-            ".........##.........",
-            ".........###........",
-            "........####........",
-            "........#...........",
-            "....................",
-            "...................."
-        )
-    )
-
-    private fun template(suit: Suit): BooleanArray {
-        val rows = sampledTemplates.getValue(suit)
-        return BooleanArray(GRID * GRID) { index ->
-            val y = index / GRID
-            val x = index % GRID
-            rows[y].getOrElse(x) { '.' } == '#'
-        }
-    }
-
-    private fun similarity(a: BooleanArray, b: BooleanArray): Float {
-        var intersection = 0
-        var union = 0
-        for (i in a.indices) {
-            if (a[i] || b[i]) union++
-            if (a[i] && b[i]) intersection++
-        }
-        return if (union == 0) 0f else intersection.toFloat() / union
-    }
-}
