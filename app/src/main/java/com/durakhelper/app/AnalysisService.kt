@@ -269,7 +269,8 @@ private object CardPixelRecognizer {
     fun detect(bitmap: Bitmap): List<Detection> {
         val found = mutableListOf<Detection>()
         val zones = listOf(
-            Triple("table", (bitmap.height * 0.18f).toInt(), (bitmap.height * 0.58f).toInt()),
+            // Table cards are face-up in the upper-middle band; stop before their inverted lower index.
+            Triple("table", (bitmap.height * 0.18f).toInt(), (bitmap.height * 0.40f).toInt()),
             Triple("hand", (bitmap.height * 0.62f).toInt(), (bitmap.height * 0.92f).toInt())
         )
         zones.forEach { (zone, top, bottom) ->
@@ -456,7 +457,7 @@ private object CardPixelRecognizer {
         val minTop = rank.top + rank.height - rank.height * 0.08f
         val maxTop = rank.top + rank.height + rank.height * 0.92f
         val minLeft = rank.left - rank.height * 0.30f
-        val maxRight = rank.left + rank.width + rank.height * 0.35f
+        val maxRight = rank.left + rank.width + rank.height * 0.80f
         val local = candidates.filter {
             it.ink == rank.ink &&
                 it.top >= minTop && it.top <= maxTop &&
