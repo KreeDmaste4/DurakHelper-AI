@@ -19,10 +19,13 @@ import com.durakhelper.ai.model.Suit
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Independent worker: closing the floating UI does not stop recognition. */
 class AnalysisService : Service() {
-    private var busy = false
+    private val busy = AtomicBoolean(false)
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
     private var lastFrameAt = 0L
 
     private val frameReceiver = object : BroadcastReceiver() {
@@ -31,11 +34,20 @@ class AnalysisService : Service() {
                 ScreenCaptureService.ACTION_FRAME -> {
                     val prefs = getSharedPreferences(OverlayService.PREFS_NAME, Context.MODE_PRIVATE)
                     if (!prefs.getBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)) return
-                    if (busy || System.currentTimeMillis() - lastFrameAt < 800L) return
-                    val path = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_PATH) ?: return
-                    val bitmap = android.graphics.BitmapFactory.decodeFile(path) ?: return
+                    if (System.currentTimeMillis() - lastFrameAt < 1100L) return
+                    if (!busy.compareAndSet(false, true)) return
+                    val path = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_PATH)
+                    if (path == null) {
+                        busy.set(false)
+                        return
+                    }
+                    val bitmap = android.graphics.BitmapFactory.decodeFile(path)
+                    if (bitmap == null) {
+                        busy.set(false)
+                        return
+                    }
                     lastFrameAt = System.currentTimeMillis()
-                    analyze(bitmap)
+                    analysisExecutor.execute { analyze(bitmap) }
                 }
                 ScreenCaptureService.ACTION_STOPPED -> stopSelf()
             }
@@ -89,11 +101,11 @@ class AnalysisService : Service() {
     }
 
     private fun analyze(bitmap: Bitmap) {
-        busy = true
         val prefs = getSharedPreferences(OverlayService.PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(OverlayService.KEY_ANALYSIS_STATUS, "Ищу изображения карт…").apply()
-        val result = runCatching { CardPixelRecognizer.detect(bitmap) }
-        result.onSuccess { detections ->
+        try {
+            prefs.edit().putString(OverlayService.KEY_ANALYSIS_STATUS, "Ищу изображения карт…").apply()
+            val result = runCatching { CardPixelRecognizer.detect(bitmap) }
+            result.onSuccess { detections ->
             val hand = detections.filter { it.zone == "hand" }.map { it.card }.distinct()
             val table = detections.filter { it.zone == "table" }.map { it.card }.distinct()
             val debug = detections.take(12).joinToString(" | ") {
@@ -113,18 +125,23 @@ class AnalysisService : Service() {
                 .putString(OverlayService.KEY_ANALYSIS_STATUS, "Кадр $scanned • $statusText")
                 .apply()
             sendBroadcast(Intent(OverlayService.ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
-        }.onFailure { error ->
-            prefs.edit().putString(
-                OverlayService.KEY_ANALYSIS_STATUS,
-                "Ошибка анализа: ${error.localizedMessage ?: "unknown"}"
-            ).apply()
+            }.onFailure { error ->
+                prefs.edit().putString(
+                    OverlayService.KEY_ANALYSIS_STATUS,
+                    "Ошибка анализа: ${error.localizedMessage ?: "unknown"}"
+                ).apply()
+                sendBroadcast(Intent(OverlayService.ACTION_ANALYSIS_STATE_CHANGED).setPackage(packageName))
+            }
+        } finally {
+            bitmap.recycle()
+            busy.set(false)
         }
-        bitmap.recycle()
-        busy = false
     }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(frameReceiver) }
+        analysisExecutor.shutdownNow()
+        runCatching { busy.set(false) }
         super.onDestroy()
     }
 
@@ -277,9 +294,9 @@ private object CardPixelRecognizer {
             val blobs = Ink.values().flatMap { ink -> extract(bitmap, ink, top, bottom) }
             val ranks = mergeTenDigits(blobs.filter { isRankSize(it, zone, bitmap) })
             val suits = blobs.filter { isSuitSize(it, zone, bitmap) }
-            ranks.forEach { rankBlob ->
-                val rankMatch = classifyRank(rankBlob) ?: return@forEach
-                val suitMatch = findSuit(rankBlob, suits, zone) ?: return@forEach
+            ranks.forEach rankLoop@ { rankBlob ->
+                val rankMatch = classifyRank(rankBlob) ?: return@rankLoop
+                val suitMatch = findSuit(rankBlob, suits, zone) ?: return@rankLoop
                 val confidence = (rankMatch.score * 0.55 + suitMatch.score * 0.45).coerceIn(0.0, 1.0)
                 found.add(Detection(Card(rankMatch.rank, suitMatch.suit), zone, rankBlob.left, rankBlob.top, confidence))
             }
@@ -445,7 +462,8 @@ private object CardPixelRecognizer {
 
     private fun classifyRank(blob: Blob): RankMatch? {
         val normalized = normalize(blob)
-        val ranked = rankMasks.map { (rank, mask) -> RankMatch(rank, similarity(normalized, mask)) }
+        val ranked = rankMasks.groupBy({ it.first }, { it.second })
+            .map { (rank, masks) -> RankMatch(rank, masks.maxOf { similarity(normalized, it) }) }
             .sortedByDescending { it.score }
         val best = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)?.score ?: 0.0
