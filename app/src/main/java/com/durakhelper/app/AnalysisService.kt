@@ -466,33 +466,35 @@ private object CardPixelRecognizer {
     }
 
     private fun findSuit(rank: Blob, candidates: List<Blob>, zone: String): SuitMatch? {
+        // The pip is printed immediately below the rank, nearly aligned to its left edge.
+        // A broad search was incorrectly pairing a card with the next card's suit.
         val minTop = if (zone == "table") rank.top - rank.height * 0.15f
             else rank.top + rank.height - rank.height * 0.08f
         val maxTop = if (zone == "table") rank.top + rank.height * 0.95f
             else rank.top + rank.height + rank.height * 0.92f
         val minLeft = rank.left - rank.height * 0.30f
-        val maxRight = rank.left + rank.width + rank.height * if (zone == "table") 1.10f else 0.80f
+        val maxRight = rank.left + rank.width + rank.height * 0.35f
         val local = candidates.filter {
             it.ink == rank.ink &&
                 it.top >= minTop && it.top <= maxTop &&
                 it.left >= minLeft && it.left <= maxRight
         }
+        if (local.isEmpty()) return null
         val allowed = if (rank.ink == Ink.RED) listOf(Suit.HEARTS, Suit.DIAMONDS)
-        else listOf(Suit.CLUBS, Suit.SPADES)
-        val ranked = local.mapNotNull { blob ->
-            val n = normalize(blob)
-            val scores = suitMasks.filter { it.first in allowed }
-                .map { SuitMatch(it.first, similarity(n, it.second)) }
-                .sortedByDescending { it.score }
-            val best = scores.firstOrNull() ?: return@mapNotNull null
-            val dx = abs((blob.left + blob.width / 2f) - (rank.left + rank.width / 2f))
-            val dy = abs(blob.top - (rank.top + rank.height))
-            val locationPenalty = (dx / rank.height) * 0.001 + (dy / rank.height) * 0.0005
-            best.copy(score = best.score - locationPenalty)
+            else listOf(Suit.CLUBS, Suit.SPADES)
+        // Compare the two suit classes, not multiple nearby symbols of the same class.
+        val ranked = allowed.map { suit ->
+            val score = local.maxOf { blob ->
+                val dx = abs((blob.left + blob.width / 2f) - (rank.left + rank.width / 2f))
+                val dy = abs(blob.top - (rank.top + rank.height))
+                val locationPenalty = (dx / rank.height) * 0.001 + (dy / rank.height) * 0.0005
+                similarity(normalize(blob), suitMasks.first { it.first == suit }.second) - locationPenalty
+            }
+            SuitMatch(suit, score)
         }.sortedByDescending { it.score }
         val best = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)?.score ?: 0.0
-        if (best.score < 0.50 || best.score - second < 0.012) return null
+        if (best.score < 0.50 || best.score - second < 0.025) return null
         return best
     }
 }
