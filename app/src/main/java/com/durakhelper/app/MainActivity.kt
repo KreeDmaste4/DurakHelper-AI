@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     if (path != null) {
                         BitmapFactory.decodeFile(path)?.let { bitmap ->
                             latestFrame = bitmap
-                            if (analysisRunning && analysisPrefs.getBoolean(OverlayService.KEY_ANALYSIS_ENABLED, false)) recognizeFrame(bitmap)
+                            // Screen OCR runs in AnalysisService so it survives closing the overlay.
                         }
                     }
                 }
