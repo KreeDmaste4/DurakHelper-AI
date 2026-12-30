@@ -473,7 +473,7 @@ private object CardPixelRecognizer {
         val maxTop = if (zone == "table") rank.top + rank.height * 0.95f
             else rank.top + rank.height + rank.height * 0.92f
         val minLeft = rank.left - rank.height * 0.30f
-        val maxRight = rank.left + rank.width + rank.height * 0.35f
+        val maxRight = rank.left + rank.width + rank.height * if (zone == "table") 0.45f else 0.35f
         val local = candidates.filter {
             it.ink == rank.ink &&
                 it.top >= minTop && it.top <= maxTop &&
