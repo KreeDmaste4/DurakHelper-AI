@@ -513,7 +513,7 @@ private object CardPixelRecognizer {
         }.sortedByDescending { it.score }
         val best = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)?.score ?: 0.0
-        if (best.score < 0.52 || best.score - second < 0.025) return null
+        if (best.score < 0.50 || best.score - second < 0.012) return null
         return best
     }
 }
